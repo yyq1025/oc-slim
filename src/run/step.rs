@@ -408,7 +408,7 @@ fn name(reason: ai::FinishReason) -> &'static str {
 /// Starts a tool. The provider has run its own tools already.
 fn start_tool<'a>(
     turn: &'a Turn,
-    tools: &[Definition],
+    tools: &'a [Definition],
     message: &str,
     event: ai::ToolCallEvent,
     stop: &CancellationToken,
@@ -431,7 +431,7 @@ fn start_tool<'a>(
             "No tool named \"{name}\" is currently available. Please use a tool from the available tool list."
         ));
     };
-    let call = Call::new(turn, message.to_owned(), id.clone(), stop.clone());
+    let call = Call::new(turn, tools, message.to_owned(), id.clone(), stop.clone());
     work.push(Box::pin(async move { (id, turn.engine.tools.run(found, &call, input).await) }));
 }
 

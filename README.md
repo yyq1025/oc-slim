@@ -29,8 +29,7 @@ Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.openc
 cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim --port {port} --resume"
 ```
 
-82 of the 85 scenarios give the same result. The other three run scripts and need Code Mode, which comes next: until then
-the model is offered the tool `execute` as in opencode, but it answers that it is not available yet.
+All 91 scenarios give the same result.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
 
@@ -57,7 +56,8 @@ the model is offered the tool `execute` as in opencode, but it answers that it i
 | `page.rs`, `websearch.rs` | web pages as Markdown; search services, and which one is used |
 | `mcp/` | tool servers: `server.rs` keeps one alive, `client.rs` talks to it, `login.rs` is OAuth, `socket.rs` takes tools that a client of ours offers |
 | `terminal/` | terminals beside a session: `daemon.rs` runs and asks `opencode-pty` |
-| `tool/` | one file for each tool; `Tool` is the trait, and `mod.rs` checks the input, the rules and the size of the output; `repair.rs` mends input that is nearly right |
+| `tool/` | one file for each tool; `Tool` is the trait, and `mod.rs` checks the input, the rules and the size of the output; `check.rs` compares the input with the schema, `repair.rs` mends what is nearly right |
+| `script/`, `tool/execute.rs` | Code Mode: scripts that use many tools at once. `mod.rs` is the world a script sees, `catalog.rs` and `words.rs` find tools, `signature.rs` writes schemas as TypeScript, `fetch.rs` is its `fetch`, `book.rs` keeps the list of calls that clients show |
 | `permission.rs`, `form.rs` | what the user is asked |
 | `shell/` | runs commands; `parse.rs` finds out what a script would do |
 | `snapshot.rs` | remembers the files before and after each step in a git folder of its own |
@@ -88,6 +88,9 @@ never hear of something that is not stored.
 - Terminals: `get`, `read`, `shutdown` and `handoff` are missing. They end together with this server.
 - The picture that a tool returned goes to Chat Completions models without its name (version 0.1.1 of the SDK).
 - PDF files that need a password are sent as they are.
+- Code Mode is the one that released versions of opencode have. What is behind its experimental switches is missing:
+  scripts that go on in the background or after a restart, `agent()` and `llm()`, variables that stay between scripts,
+  `path` and `Bun`, and `opencode://` addresses in `fetch`.
 
 ## What comes along
 
@@ -104,8 +107,8 @@ In use: `axum`, `tower-http` (compression), `tokio`, `serde`, `rusqlite` with `t
 `strsim` (names that look alike), `nucleo-matcher` (finds files), `htmd` (web pages), `rmcp` (tool servers and their
 logins), `flate2`, `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
 
-Planned for Code Mode: `psychoscript` (the engine opencode uses, in its own Rust version; it can save a waiting program
-and go on later).
+`psychoscript` runs the scripts of Code Mode. It is the engine that opencode uses, in its own Rust version. A script
+reaches nothing but what the server hands to it. `icu_segmenter` splits languages without spaces into words.
 
 Written by hand, because nothing ready fits: the search services, the exact wording of input errors, the rules for other
 web sites together with the CORS headers, and the IDs that sort by time.

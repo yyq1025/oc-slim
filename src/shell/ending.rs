@@ -89,19 +89,24 @@ fn code(info: &Info) -> String {
 
 /// What a command printed, or its start and end if that is a lot.
 pub async fn capture(file: &Path) -> (String, bool) {
+    capture_up_to(file, MAX_BYTES, MAX_LINES).await
+}
+
+/// The same with more room or less.
+pub async fn capture_up_to(file: &Path, bytes: usize, lines: usize) -> (String, bool) {
     let path = file.to_owned();
-    let read = tokio::task::spawn_blocking(move || read_ends(&path)).await;
+    let read = tokio::task::spawn_blocking(move || read_ends(&path, bytes, lines)).await;
     match read {
         Ok(Ok(found)) => found,
         _ => ("Shell command output is no longer available.".to_owned(), false),
     }
 }
 
-fn read_ends(path: &Path) -> std::io::Result<(String, bool)> {
+fn read_ends(path: &Path, max_bytes: usize, max_lines: usize) -> std::io::Result<(String, bool)> {
     use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
-    let edge = MAX_BYTES as u64;
+    let edge = max_bytes as u64;
     let mut head = vec![];
     file.by_ref().take(edge + 4).read_to_end(&mut head)?;
     let mut lines = 0;
@@ -117,13 +122,13 @@ fn read_ends(path: &Path) -> std::io::Result<(String, bool)> {
         input.consume(used);
     }
     lines += usize::from(last != b'\n');
-    if size <= edge && lines <= MAX_LINES {
+    if size <= edge && lines <= max_lines {
         return Ok((String::from_utf8_lossy(&head).into_owned(), false));
     }
     let from = size.saturating_sub(edge + 4);
     file.seek(SeekFrom::Start(from))?;
     let mut tail = vec![];
     file.take(size - from).read_to_end(&mut tail)?;
-    let ends = ends(&head, &tail, from as usize, size as usize, MAX_BYTES, MAX_LINES);
+    let ends = ends(&head, &tail, from as usize, size as usize, max_bytes, max_lines);
     Ok((ends.show(Some(lines), &format!("full output saved to {}", path.display())), true))
 }

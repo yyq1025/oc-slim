@@ -1,7 +1,6 @@
 //! What the agent and the user let run beside the conversation, and how the session hears about it.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -84,7 +83,6 @@ impl Engine {
         shell: Running,
         location: Location,
         told_at: Option<Location>,
-        limit: Option<Duration>,
     ) -> Result<()> {
         self.jobs.add(job.clone(), Some(shell.clone()));
         let saved = job.clone();
@@ -100,38 +98,20 @@ impl Engine {
         save.await?;
         let engine = self.clone();
         tokio::spawn(async move {
-            if let Err(error) = engine.watch(job, shell, location, limit).await {
+            if let Err(error) = engine.watch(job, shell, location).await {
                 tracing::error!("cannot tell how a command ended: {error:?}");
             }
         });
         Ok(())
     }
 
-    async fn watch(
-        self: &Arc<Self>,
-        job: Job,
-        shell: Running,
-        location: Location,
-        limit: Option<Duration>,
-    ) -> Result<()> {
-        let too_long = async {
-            match limit {
-                Some(limit) => tokio::time::sleep(limit).await,
-                None => std::future::pending().await,
-            }
-        };
-        let (info, limit) = tokio::select! {
-            info = shell.finished() => (info, None),
-            () = too_long => {
-                shell.stop();
-                (shell.finished().await, limit)
-            }
-        };
+    async fn watch(self: &Arc<Self>, job: Job, shell: Running, location: Location) -> Result<()> {
+        let info = shell.finished().await;
         // The next server will tell it.
         if self.shutdown.is_cancelled() {
             return Ok(());
         }
-        let ending = Ending::read(&info, limit).await;
+        let ending = Ending::read(&info, shell.exceeded()).await;
         let Some(finished) = self.jobs.finish(&job.id) else { return Ok(()) };
         let (job, cancelled) = (finished.job.clone(), finished.cancelled);
         let (state, (text, metadata)) = match cancelled {
@@ -165,7 +145,7 @@ impl Engine {
         }
         let list: Vec<_> = awaited.iter().map(|awaited| format!("- shell: {}", awaited.job.title())).collect();
         for awaited in awaited {
-            self.detach(awaited.job, awaited.shell, log.location.clone(), None, None).await?;
+            self.detach(awaited.job, awaited.shell, log.location.clone(), None).await?;
             awaited.moved.cancel();
         }
         let text = format!(
@@ -240,6 +220,7 @@ impl Engine {
             ]),
             base: self.environment(session),
             env: vec![],
+            limit: None,
         };
         let shell = match self.shells.start(start) {
             Ok(shell) => shell,

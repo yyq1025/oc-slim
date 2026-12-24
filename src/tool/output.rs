@@ -165,6 +165,9 @@ impl Limits {
         if output.metadata.contains_key("truncated") {
             return output;
         }
+        if output.whole {
+            return output.with("truncated", false);
+        }
         let texts = output.content.iter().filter_map(|part| match part {
             Content::Text { text } => Some(text.as_str()),
             Content::File { .. } => None,

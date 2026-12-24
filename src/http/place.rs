@@ -208,17 +208,10 @@ pub async fn start_shell(
         base: session.and_then(|session| app.engine.environment(session)),
         metadata,
         env: vec![],
+        limit: start.timeout.filter(|limit| *limit > 0).map(Duration::from_millis),
     });
     let running = started.map_err(|error| Error::Unavailable { message: error.to_string(), service: "shell" })?;
-    let info = running.info();
-    if let Some(limit) = start.timeout.filter(|limit| *limit > 0) {
-        tokio::spawn(async move {
-            if tokio::time::timeout(Duration::from_millis(limit), running.finished()).await.is_err() {
-                running.stop();
-            }
-        });
-    }
-    Ok(at(&location, serde_json::to_value(info)?))
+    Ok(at(&location, serde_json::to_value(running.info())?))
 }
 
 pub async fn remove_shell(State(app): super::State, Here(location): Here, Item(id): Item) -> StatusCode {

@@ -35,6 +35,7 @@ use crate::event::{Bus, Event};
 use crate::form::Forms;
 use crate::lock::Locks;
 use crate::project::Location;
+use crate::script::signature::expression;
 use crate::sort;
 use ask::{Handler, List};
 use client::{Client, Trouble};
@@ -81,18 +82,19 @@ impl Offered {
         clean(&self.server)
     }
 
+    /// Its name inside the namespace.
+    pub fn short_name(&self) -> String {
+        clean(&self.tool.name)
+    }
+
     /// Its name for the model, and for the rules.
     pub fn name(&self) -> String {
-        format!("{}_{}", self.namespace(), clean(&self.tool.name))
+        format!("{}_{}", self.namespace(), self.short_name())
     }
 
     /// How a script calls it.
     pub fn expression(&self) -> String {
-        let step = |name: String| match name.starts_with(|c: char| c.is_ascii_digit()) || name.contains('-') {
-            true => format!("[{}]", Value::from(name)),
-            false => format!(".{name}"),
-        };
-        format!("tools{}{}", step(self.namespace()), step(clean(&self.tool.name)))
+        expression([&*self.namespace(), &*self.short_name()])
     }
 }
 

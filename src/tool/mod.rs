@@ -1,5 +1,7 @@
 //! The tools of the agent. Each one checks its input, asks for approval and then acts.
 
+mod check;
+mod execute;
 pub mod files;
 pub mod mcp;
 pub mod output;
@@ -30,6 +32,7 @@ use crate::lock::Locks;
 use crate::paths::Paths;
 use crate::permission::{Asker, Refusal, Source, Wish, never};
 use crate::run::Turn;
+use crate::script::signature::short;
 use crate::session::message::{Content, Native, Problem};
 use crate::session::{Change, Rule};
 
@@ -61,6 +64,10 @@ pub struct Definition {
 pub struct Output {
     pub content: Vec<Content>,
     pub metadata: Native,
+    /// What a script gets instead of the text.
+    pub value: Option<Value>,
+    /// The model needs all of it, however long it is.
+    pub whole: bool,
     /// Told right after the result.
     pub after: Vec<Event>,
 }
@@ -73,6 +80,11 @@ impl Output {
     fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.metadata.insert(key.to_owned(), value.into());
         self
+    }
+
+    /// Adds what a script gets, if one asked.
+    fn giving(self, call: &Call<'_>, value: impl FnOnce() -> Value) -> Self {
+        Self { value: call.in_script.then(value), ..self }
     }
 }
 
@@ -121,9 +133,12 @@ impl From<Refusal> for Failure {
     }
 }
 
-/// A tool call of the model.
+/// A tool call of the model, or of a script that the model wrote.
 pub struct Call<'a> {
     pub turn: &'a Turn,
+    /// The tools that the model was told about.
+    offered: &'a [Definition],
+    in_script: bool,
     message: String,
     id: String,
     stop: CancellationToken,
@@ -132,7 +147,13 @@ pub struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    pub fn new(turn: &'a Turn, message: String, id: String, stop: CancellationToken) -> Self {
+    pub fn new(
+        turn: &'a Turn,
+        offered: &'a [Definition],
+        message: String,
+        id: String,
+        stop: CancellationToken,
+    ) -> Self {
         let asker = Asker {
             session: turn.log.session.to_string(),
             project: turn.project.id.clone(),
@@ -140,12 +161,51 @@ impl<'a> Call<'a> {
             rules: turn.rules.clone(),
             source: Source { kind: "tool", message: message.clone(), call: id.clone() },
         };
-        Self { turn, message, id, stop, asker, progress: Mutex::default() }
+        Self { turn, offered, in_script: false, message, id, stop, asker, progress: Mutex::default() }
+    }
+
+    /// Reads the arguments of the tool `name`, or tells the model what is wrong with them.
+    fn arguments<T: DeserializeOwned>(&self, name: &str, value: Value) -> Result<T, Failure> {
+        let given = value.clone();
+        input::read(value).map_err(|mismatch| {
+            let schema = self.offered.iter().find(|tool| tool.name == name).map(|tool| &tool.parameters);
+            self.misfit(name, &mismatch.as_line(), schema.unwrap_or(&Value::Null), &given)
+        })
+    }
+
+    fn misfit(&self, name: &str, issues: &str, schema: &Value, given: &Value) -> Failure {
+        // The model knows the schema already, unless a script made the call.
+        let expected = match self.in_script {
+            true => format!("\n\nExpected input: {}", short(schema)),
+            false => String::new(),
+        };
+        let given = serde_json::to_string_pretty(given).unwrap_or_default();
+        Failure::new(format!(
+            "Invalid arguments for tool \"{name}\":\n{issues}{expected}\n\nArguments provided:\n{given}\n\nUpdate the \
+             arguments and call the tool again."
+        ))
+    }
+
+    /// A call that a script makes. To the user it looks like a part of the call that runs the script.
+    fn nested(&self, stop: CancellationToken) -> Self {
+        let (message, id) = (self.message.clone(), self.id.clone());
+        Self { in_script: true, ..Self::new(self.turn, self.offered, message, id, stop) }
     }
 
     /// Returns once the user or the rules allow it.
     async fn ask(&self, wish: Wish<'_>) -> Result<(), Failure> {
-        Ok(self.turn.engine.permissions.ask(&self.asker, wish).await??)
+        match self.turn.engine.permissions.ask(&self.asker, wish).await? {
+            Err(refusal) => Err(self.refused(refusal)),
+            Ok(()) => Ok(()),
+        }
+    }
+
+    fn refused(&self, refusal: Refusal) -> Failure {
+        match refusal {
+            // This is how scripts know it from opencode.
+            Refusal::Declined if self.in_script => Failure::new("Permission.DeclinedError"),
+            refusal => refusal.into(),
+        }
     }
 
     /// Whether it would be allowed without asking.
@@ -157,22 +217,20 @@ impl<'a> Call<'a> {
 
     /// Lets the user see how far the tool is. If it fails, this stays with the failure.
     async fn progress(&self, metadata: Native) -> Result<(), Failure> {
+        if self.in_script {
+            // The user follows the script as a whole.
+            return Ok(());
+        }
         self.progress.lock().unwrap().extend(metadata.clone());
         let change = Change::ToolProgress { message: self.message.clone(), id: self.id.clone(), metadata };
         Ok(self.turn.log.tell(change).await?)
     }
 }
 
-/// Reads the arguments, or tells the model what is wrong with them.
-fn arguments<T: DeserializeOwned>(name: &str, value: Value) -> Result<T, Failure> {
-    let given = serde_json::to_string_pretty(&value).unwrap_or_default();
-    input::read(value).map_err(|mismatch| {
-        Failure::new(format!(
-            "Invalid arguments for tool \"{name}\":\n{}\n\nArguments provided:\n{given}\n\nUpdate the arguments and \
-             call the tool again.",
-            mismatch.as_line()
-        ))
-    })
+/// Only the fields that there is something to say about.
+fn given(value: Value) -> Value {
+    let Value::Object(fields) = value else { return value };
+    fields.into_iter().filter(|(_, value)| !value.is_null()).collect()
 }
 
 enum Target<'a> {
@@ -209,7 +267,7 @@ impl Tools {
             Box::new(subagent::Subagent),
             Box::new(web::WebFetch),
             Box::new(web::WebSearch),
-            Box::new(Later("execute")),
+            Box::new(execute::Execute),
         ];
         let definitions = serde_json::from_str(include_str!("definitions.json")).expect("the file is part of the code");
         let folder = paths.data.join("tool-output");
@@ -228,11 +286,16 @@ impl Tools {
         allowed.map(|tool| Definition { description: fill(&tool.description), ..tool.clone() }).collect()
     }
 
+    /// A tool of this server and its schema, if the model was told about it.
+    fn own(&self, offered: &[Definition], name: &str) -> Option<(Target<'_>, Value)> {
+        let schema = offered.iter().find(|tool| tool.name == name)?.parameters.clone();
+        Some((Target::Own(&**self.tools.iter().find(|tool| tool.name() == name)?), schema))
+    }
+
     /// What the model means by a name. `offered` are the tools it was told about.
     pub fn find(&self, turn: &Turn, offered: &[Definition], name: &str) -> Option<Found<'_>> {
         let own = |name: &str| {
-            let schema = offered.iter().find(|tool| tool.name == name)?.parameters.clone();
-            let target = Target::Own(&**self.tools.iter().find(|tool| tool.name() == name)?);
+            let (target, schema) = self.own(offered, name)?;
             Some(Found { target, schema, note: None })
         };
         if let Some(found) = own(name) {
@@ -255,34 +318,8 @@ impl Tools {
         Some(Found { note: Some(note), ..shell })
     }
 
-    pub async fn run(&self, found: Found<'_>, call: &Call<'_>, mut input: Value) -> Result<Output, Failure> {
-        let (patience, is_shell) = match &found.target {
-            Target::Own(tool) => (tool.patience(), tool.name() == "shell"),
-            Target::Scripted(_) => (Duration::ZERO, false),
-        };
-        if is_shell
-            && let Some(fields) = input.as_object_mut()
-            && !fields.contains_key("workdir")
-            && let Some(folder) = fields.shift_remove("cwd")
-        {
-            fields.insert("workdir".to_owned(), folder);
-        }
-        let input = repair::repair(input, &found.schema);
-        let stopped = async {
-            call.stop.cancelled().await;
-            tokio::time::sleep(patience).await;
-        };
-        let run = async {
-            match &found.target {
-                Target::Own(tool) => tool.run(call, input).await,
-                Target::Scripted(tool) => tool.run(call, input, &self.limits).await,
-            }
-        };
-        let result = tokio::select! {
-            biased;
-            result = run => result,
-            () = stopped => Err(Problem::aborted(INTERRUPTED).into()),
-        };
+    pub async fn run(&self, found: Found<'_>, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
+        let result = self.perform(&found.target, &found.schema, call, input).await;
         let note = found.note.map(|note| format!("<tool-repair>\n{note}\n</tool-repair>"));
         match result {
             Ok(mut output) => {
@@ -299,6 +336,46 @@ impl Tools {
                 failure.metadata = metadata;
                 Err(failure)
             }
+        }
+    }
+
+    /// Runs a tool, whoever called it.
+    async fn perform(
+        &self,
+        target: &Target<'_>,
+        schema: &Value,
+        call: &Call<'_>,
+        mut input: Value,
+    ) -> Result<Output, Failure> {
+        let (patience, name) = match target {
+            Target::Own(tool) => (tool.patience(), tool.name().to_owned()),
+            Target::Scripted(tool) => (Duration::ZERO, tool.name()),
+        };
+        if name == "shell"
+            && let Some(fields) = input.as_object_mut()
+            && !fields.contains_key("workdir")
+            && let Some(folder) = fields.shift_remove("cwd")
+        {
+            fields.insert("workdir".to_owned(), folder);
+        }
+        let input = repair::repair(input, schema);
+        if let Some(issues) = check::check(&input, schema, matches!(target, Target::Scripted(_))) {
+            return Err(call.misfit(&name, &issues, schema, &input));
+        }
+        let stopped = async {
+            call.stop.cancelled().await;
+            tokio::time::sleep(patience).await;
+        };
+        let run = async {
+            match target {
+                Target::Own(tool) => tool.run(call, input).await,
+                Target::Scripted(tool) => tool.run(call, input, &self.limits).await,
+            }
+        };
+        tokio::select! {
+            biased;
+            result = run => result,
+            () = stopped => Err(Problem::aborted(INTERRUPTED).into()),
         }
     }
 }
@@ -327,18 +404,4 @@ fn sweep(folders: [PathBuf; 2]) {
             std::thread::sleep(HOUR);
         }
     });
-}
-
-/// A tool the model knows of but that does nothing yet.
-struct Later(&'static str);
-
-#[async_trait]
-impl Tool for Later {
-    fn name(&self) -> &'static str {
-        self.0
-    }
-
-    async fn run(&self, _: &Call<'_>, _: Value) -> Result<Output, Failure> {
-        Err(Failure::new(format!("The {} tool is not available yet.", self.0)))
-    }
 }

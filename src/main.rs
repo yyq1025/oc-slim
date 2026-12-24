@@ -23,6 +23,7 @@ mod paths;
 mod permission;
 mod project;
 mod run;
+mod script;
 mod session;
 mod shell;
 mod skill;

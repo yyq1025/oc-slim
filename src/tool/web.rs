@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 use url::Url;
 
-use super::{Call, Failure, Output, Tool, arguments, fields};
+use super::{Call, Failure, Output, Tool, fields, given};
 use crate::form::{Choice as Answer, Field, Kind, New};
 use crate::page;
 use crate::permission::Wish;
@@ -102,7 +102,7 @@ fn address(text: &str) -> Result<Url, Failure> {
 }
 
 /// What "always" allows: everything on the site. An odd address only stands for itself.
-fn site(url: &str) -> Vec<String> {
+pub(super) fn site(url: &str) -> Vec<String> {
     static ORIGIN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)^(https?://[^/\\?#@\s*]+)(?:[/\\?#]|$)").unwrap());
     match ORIGIN.captures(url) {
@@ -204,7 +204,7 @@ impl Tool for WebFetch {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let Fetch { url: given, format, timeout } = arguments(self.name(), input.clone())?;
+        let Fetch { url: given, format, timeout } = call.arguments(self.name(), input.clone())?;
         let mut metadata = input;
         metadata["format"] = json!(match format {
             Format::Text => "text",
@@ -231,7 +231,8 @@ impl Tool for WebFetch {
             _ => text,
         };
         let text = tokio::task::spawn_blocking(convert).await.map_err(|error| fault(error.to_string()))?;
-        Ok(Output::text(text).with("contentType", kind))
+        let output = Output::text(text.clone()).with("contentType", kind.clone());
+        Ok(output.giving(call, || json!({"contentType": kind, "output": text})))
     }
 }
 
@@ -296,7 +297,7 @@ impl Tool for WebSearch {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let Question { query } = arguments(self.name(), input.clone())?;
+        let Question { query } = call.arguments(self.name(), input.clone())?;
         let save = vec!["*".to_owned()];
         call.ask(Wish { action: self.name(), resources: vec![query.clone()], save, metadata: Some(input) }).await?;
         let search = &call.turn.engine.search;
@@ -318,8 +319,14 @@ impl Tool for WebSearch {
             true => "No search results found. Please try a different query.".to_owned(),
             false => results.iter().map(shown).collect::<Vec<_>>().join("\n\n"),
         };
-        Ok(Output::text(text).with("provider", provider))
+        let value = || results.iter().map(value).collect();
+        Ok(Output::text(text).with("provider", provider).giving(call, value))
     }
+}
+
+/// A result for a script.
+fn value(hit: &Hit) -> Value {
+    given(json!({"url": hit.url, "title": hit.title, "published": hit.time.published, "content": hit.content}))
 }
 
 fn shown(hit: &Hit) -> String {

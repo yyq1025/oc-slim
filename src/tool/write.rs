@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
-use super::{Call, Failure, Output, Tool, arguments, patch};
+use super::{Call, Failure, Output, Tool, patch};
 use crate::agent;
 use crate::lock::Locks;
 use crate::permission::{Refusal, Wish};
@@ -30,7 +30,7 @@ async fn approve(call: &Call<'_>, tool: &str, target: &Target, diff: Option<Valu
             let text = format!("Cannot use {tool} to modify files outside the Plan directory: {}", plans.display());
             Err(Failure::new(text))
         }
-        answer => Ok(answer?),
+        answer => answer.map_err(|refusal| call.refused(refusal)),
     }
 }
 
@@ -60,7 +60,7 @@ impl Tool for Write {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let WriteInput { path, content } = arguments(self.name(), input)?;
+        let WriteInput { path, content } = call.arguments(self.name(), input)?;
         let target = Target::new(call.turn, &path, call.turn.here(), Kind::File);
         let _turn = self.locks.lock(target.path.clone()).await;
         if let Some(wish) = outside(std::slice::from_ref(&target)) {
@@ -105,7 +105,7 @@ impl Tool for Edit {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let EditInput { path, old_string: old, new_string: new, replace_all } = arguments(self.name(), input)?;
+        let EditInput { path, old_string: old, new_string: new, replace_all } = call.arguments(self.name(), input)?;
         let all = replace_all == Some(true);
         if old == new {
             return Err(Failure::new("No changes to apply: oldString and newString are identical."));

@@ -28,6 +28,7 @@ html5ever = "0.40.1"
 httpdate = "1.0.4"
 icu_collator = "2.4.1"
 icu_locale_core = "2.4.0"
+icu_segmenter = "2.4"
 ignore = "0.4.35"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 indexmap = { version = "2", features = ["serde"] }
@@ -44,6 +45,7 @@ opencode-ai = { version = "0.1.1", default-features = false, features = [
 ] }
 percent-encoding = "2.3"
 petname = "3.2"
+psychoscript = "0.10.3"
 rand = "0.10"
 regex = "1.13"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "stream", "json"] }

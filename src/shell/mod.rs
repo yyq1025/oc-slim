@@ -54,6 +54,8 @@ pub enum Status {
     Running,
     Exited,
     Killed,
+    /// It took longer than it was allowed to.
+    Timeout,
 }
 
 #[skip_serializing_none]
@@ -90,6 +92,8 @@ pub struct Start {
     /// The variables the command starts with, if not those of the server.
     pub base: Option<Vec<(String, String)>>,
     pub env: Vec<(String, String)>,
+    /// The time after which it is stopped.
+    pub limit: Option<Duration>,
 }
 
 /// A command, running or finished.
@@ -97,6 +101,7 @@ pub struct Start {
 pub struct Running {
     info: watch::Receiver<Info>,
     stop: CancellationToken,
+    limit: Option<Duration>,
 }
 
 impl Running {
@@ -106,6 +111,11 @@ impl Running {
 
     pub fn stop(&self) {
         self.stop.cancel();
+    }
+
+    /// The time that was too short, if that is why it ended.
+    pub fn exceeded(&self) -> Option<Duration> {
+        self.limit.filter(|_| self.info.borrow().status == Status::Timeout)
     }
 
     /// Waits for the end of the command.
@@ -166,28 +176,37 @@ impl Shells {
         self.bus.publish(created);
         let group = info.pid.and_then(|pid| i32::try_from(pid).ok()).map(Pid::from_raw);
         let (tell, listen) = watch::channel(info);
-        let running = Running { info: listen, stop: CancellationToken::new() };
+        let running = Running { info: listen, stop: CancellationToken::new(), limit: start.limit };
         self.remember(start.location.clone(), running.clone());
 
         let (stop, shells) = (running.stop.clone(), self.clone());
         tokio::spawn(async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                () = stop.cancelled() => {
+            let stopped = async {
+                let Some(limit) = start.limit else {
+                    stop.cancelled().await;
+                    return Status::Killed;
+                };
+                tokio::select! {
+                    () = stop.cancelled() => Status::Killed,
+                    () = tokio::time::sleep(limit) => Status::Timeout,
+                }
+            };
+            let (status, ending) = tokio::select! {
+                status = child.wait() => (status, Status::Exited),
+                ending = stopped => {
                     signal(group, Signal::SIGTERM);
                     let status = tokio::time::timeout(POLITE, child.wait()).await;
                     // Whatever the command left behind in its group goes too.
                     signal(group, Signal::SIGKILL);
                     match status {
-                        Ok(status) => status,
-                        Err(_) => child.wait().await,
+                        Ok(status) => (status, ending),
+                        Err(_) => (child.wait().await, ending),
                     }
                 }
             };
             let status = status.ok();
-            let killed = stop.is_cancelled();
             tell.send_modify(|info| {
-                info.status = if killed { Status::Killed } else { Status::Exited };
+                info.status = ending;
                 info.time.completed = Some(id::now());
                 info.exit = status.and_then(|status| status.code());
                 info.signal = status

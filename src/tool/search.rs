@@ -1,5 +1,6 @@
 //! Finds files by name or content, the way ripgrep does.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,8 +10,7 @@ use async_trait::async_trait;
 use globset::{GlobBuilder, GlobMatcher};
 use grep_matcher::Matcher;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
-use grep_searcher::sinks::Lossy;
-use grep_searcher::{BinaryDetection, SearcherBuilder};
+use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
 use ignore::WalkBuilder;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
@@ -18,8 +18,9 @@ use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
 use super::output::MAX_BYTES;
-use super::{Call, Failure, Output, Tool, arguments};
+use super::{Call, Failure, Output, Tool, given};
 use crate::permission::Wish;
+use crate::project::relative;
 
 const LIMIT: usize = 100;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -102,7 +103,7 @@ impl Tool for Glob {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let GlobInput { pattern, path, hidden, limit } = arguments(self.name(), input)?;
+        let GlobInput { pattern, path, hidden, limit } = call.arguments(self.name(), input)?;
         let root = path.clone().unwrap_or_else(|| ".".to_owned());
         let target = Target::new(call.turn, &root, call.turn.here(), Kind::Folder);
         let metadata = given(json!({"root": root, "path": path, "hidden": hidden, "limit": limit}));
@@ -125,6 +126,8 @@ impl Tool for Glob {
         .await?;
         let truncated = found.len() > limit;
         found.truncate(limit);
+        let here = Path::new(call.turn.here());
+        let value = || found.iter().map(|file| entry(here, file)).collect();
         let mut lines: Vec<_> = found.iter().map(|file| file.to_string_lossy().into_owned()).collect();
         if lines.is_empty() {
             lines.push("No files found".to_owned());
@@ -132,14 +135,14 @@ impl Tool for Glob {
         if truncated {
             lines.extend([String::new(), cut_note(found.len())]);
         }
-        Ok(Output::text(lines.join("\n")).with("count", found.len()).with("truncated", truncated))
+        let output = Output::text(lines.join("\n")).with("count", found.len()).with("truncated", truncated);
+        Ok(output.giving(call, value))
     }
 }
 
-/// Without the arguments the model left out.
-fn given(value: Value) -> Value {
-    let Value::Object(fields) = value else { return value };
-    fields.into_iter().filter(|(_, value)| !value.is_null()).collect()
+/// A file for a script.
+fn entry(here: &Path, file: &Path) -> Value {
+    json!({"path": relative(here, file), "type": "file"})
 }
 
 #[derive(Deserialize)]
@@ -162,9 +165,11 @@ fn not_empty<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
 struct Match {
     file: PathBuf,
     line: u64,
+    /// Where the line starts in the file.
+    offset: u64,
     text: String,
-    /// How often the pattern is in this line.
-    count: usize,
+    /// Where the pattern is in this line.
+    places: Vec<(String, Range<usize>)>,
 }
 
 pub struct Grep;
@@ -176,7 +181,8 @@ impl Tool for Grep {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let GrepInput { pattern, path, include, literal, case_sensitive, limit } = arguments(self.name(), input)?;
+        let GrepInput { pattern, path, include, literal, case_sensitive, limit } =
+            call.arguments(self.name(), input)?;
         let root = path.clone().unwrap_or_else(|| ".".to_owned());
         let target = Target::new(call.turn, &root, call.turn.here(), Kind::Any);
         let metadata = given(json!({
@@ -212,26 +218,53 @@ impl Tool for Grep {
         let truncated = found.len() > limit;
         found.truncate(limit);
         let (text, truncated) = show(&found, truncated);
-        Ok(Output::text(text).with("matches", found.len()).with("truncated", truncated))
+        let here = Path::new(call.turn.here());
+        let value = |one: &Match| {
+            let submatch =
+                |(text, place): &(String, Range<usize>)| json!({"text": text, "start": place.start, "end": place.end});
+            json!({
+                "entry": entry(here, &one.file), "line": one.line, "offset": one.offset, "text": one.text,
+                "submatches": one.places.iter().map(submatch).collect::<Vec<_>>(),
+            })
+        };
+        let output = Output::text(text).with("matches", found.len()).with("truncated", truncated);
+        Ok(output.giving(call, || found.iter().map(value).collect()))
     }
 }
 
 /// Adds the matches in a file. Files that cannot be read or are not text are passed over.
 fn look(matcher: &RegexMatcher, file: &Path, limit: usize, found: &mut Vec<Match>) {
     let mut searcher = SearcherBuilder::new().binary_detection(BinaryDetection::quit(0)).build();
-    let sink = Lossy(|line, text| {
-        let (mut first, mut count) = (0, 0);
-        let _ = matcher.find_iter(text.as_bytes(), |place| {
-            if count == 0 {
-                first = place.start();
-            }
-            count += 1;
-            count < MAX_MATCHES
+    let _ = searcher.search_path(matcher, file, Lines { matcher, file, limit, found });
+}
+
+struct Lines<'a> {
+    matcher: &'a RegexMatcher,
+    file: &'a Path,
+    limit: usize,
+    found: &'a mut Vec<Match>,
+}
+
+impl Sink for Lines<'_> {
+    type Error = std::io::Error;
+
+    fn matched(&mut self, _: &Searcher, line: &SinkMatch<'_>) -> Result<bool, Self::Error> {
+        let mut places = vec![];
+        let _ = self.matcher.find_iter(line.bytes(), |place| {
+            let text = String::from_utf8_lossy(&line.bytes()[place]).into_owned();
+            places.push((text, place.start()..place.end()));
+            places.len() < MAX_MATCHES
         });
-        found.push(Match { file: file.to_owned(), line, text: excerpt(text, first), count });
-        Ok(found.len() < limit)
-    });
-    let _ = searcher.search_path(matcher, file, sink);
+        let first = places.first().map_or(0, |(_, place)| place.start);
+        self.found.push(Match {
+            file: self.file.to_owned(),
+            line: line.line_number().unwrap_or_default(),
+            offset: line.absolute_byte_offset(),
+            text: excerpt(&String::from_utf8_lossy(line.bytes()), first),
+            places,
+        });
+        Ok(self.found.len() < self.limit)
+    }
 }
 
 /// Of a long line, the part around the first match.
@@ -260,8 +293,8 @@ fn show(found: &[Match], truncated: bool) -> (String, bool) {
         if file != Some(&one.file) {
             next = format!("{}\n{}:", if file.is_some() { "\n" } else { "" }, one.file.display());
         }
-        let many = one.count > 1 && one.text.chars().count() > MAX_LINE;
-        let note = match one.count {
+        let many = one.places.len() > 1 && one.text.chars().count() > MAX_LINE;
+        let note = match one.places.len() {
             count if many && count < MAX_MATCHES => format!(" ({count} matches, showing the first)"),
             count if many => format!(" ({count}+ matches, showing the first)"),
             _ => String::new(),

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::output::Limits;
-use super::{Call, Failure, Output, arguments, fields};
+use super::{Call, Failure, Output, fields};
 use crate::mcp::Offered;
 use crate::permission::{Wish, never};
 use crate::run::Turn;
@@ -22,6 +22,7 @@ pub const READ: &str = "opencode_read_mcp_resource";
 const SEEN: [&str; 5] = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
 
 /// A tool that the model is meant to reach from a script.
+#[derive(Clone)]
 pub enum Scripted {
     Offered(Arc<Offered>),
     List,
@@ -47,17 +48,90 @@ impl Scripted {
         }
     }
 
+    /// Its name for the rules.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Offered(tool) => tool.name(),
+            Self::List => LIST.to_owned(),
+            Self::Read => READ.to_owned(),
+        }
+    }
+
+    pub fn description(&self) -> &str {
+        match self {
+            Self::Offered(tool) => tool.tool.description.as_deref().unwrap_or_default(),
+            Self::List => {
+                "List documents, records, and other data exposed by MCP servers. Use this when the user refers to \
+                 something that is not a local file, such as a URI with a custom scheme, then load a match with \
+                 read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a \
+                 parameter such as a record ID; fill in the uriTemplate placeholders before reading."
+            }
+            Self::Read => {
+                "Read one MCP resource by server and URI. Not for local files. Always return the full contents rather \
+                 than slicing or filtering them; oversized output is truncated automatically and the full content is \
+                 saved to a file you can read. Images and PDFs are shown to you directly."
+            }
+        }
+    }
+
+    /// What there is to say about all the tools of the namespace.
+    pub fn namespace_description(&self) -> &str {
+        match self {
+            Self::Offered(_) => "",
+            Self::List | Self::Read => "Tools for reading MCP resources.",
+        }
+    }
+
     pub fn schema(&self) -> Value {
-        let text = json!({"type": "string"});
+        let text = |description: &str| json!({"type": "string", "description": description});
         match self {
             Self::Offered(tool) => Value::Object((*tool.tool.input_schema).clone()),
-            Self::List => json!({"type": "object", "properties": {"server": text}, "additionalProperties": false}),
+            Self::List => json!({
+                "type": "object",
+                "properties": {"server": text("MCP server name as configured. Omit to list every server.")},
+                "additionalProperties": false,
+            }),
             Self::Read => json!({
                 "type": "object",
-                "properties": {"server": text, "uri": text},
+                "properties": {
+                    "server": text("The server field of the discovered resource."),
+                    "uri": text("Exact resource URI from discovery, an expanded uriTemplate, or the user."),
+                },
                 "required": ["server", "uri"],
                 "additionalProperties": false,
             }),
+        }
+    }
+
+    /// What a script gets back. Without a schema it could be anything.
+    pub fn output_schema(&self) -> Value {
+        const OPTIONAL: [&str; 3] = ["description", "mimeType", "_meta"];
+        let object = |fields: Value| {
+            let names = fields.as_object().into_iter().flatten().map(|(name, _)| name.as_str());
+            let required: Vec<_> = names.filter(|name| !OPTIONAL.contains(name)).collect();
+            json!({"type": "object", "properties": fields, "required": required})
+        };
+        let list = |items: Value| json!({"type": "array", "items": items});
+        let text = json!({"type": "string"});
+        match self {
+            Self::Offered(tool) => tool.tool.output_schema.as_deref().cloned().map_or_else(|| json!({}), Value::Object),
+            Self::List => {
+                let entry = |address: &str| {
+                    list(object(json!({
+                        "server": text, "name": text, address: text, "description": text, "mimeType": text,
+                    })))
+                };
+                object(json!({"resources": entry("uri"), "templates": entry("uriTemplate")}))
+            }
+            Self::Read => {
+                let part = |kind: &str| {
+                    object(json!({
+                        "type": {"const": kind}, "uri": text, kind: text, "mimeType": text, "_meta": {"type": "object"},
+                    }))
+                };
+                let contents = list(json!({"anyOf": [part("text"), part("blob")]}));
+                object(json!({"server": text, "uri": text, "contents": contents}))
+            }
         }
     }
 
@@ -84,14 +158,31 @@ async fn run(tool: &Offered, call: &Call<'_>, input: Value, limits: &Limits) -> 
         let texts = result.content.iter().filter_map(|part| Some(part.as_text()?.text.clone()));
         let text = joined(texts).trim().to_owned();
         return Err(Failure::new(match result.structured_content {
+            // A script can read the data, and the model rather the text.
+            Some(value) if call.in_script || text.is_empty() => value.to_string(),
             _ if !text.is_empty() => text,
-            Some(value) => value.to_string(),
-            None => "MCP tool returned an error".to_owned(),
+            _ => "MCP tool returned an error".to_owned(),
         }));
     }
     let mut output = Output::default();
     for part in result.content {
         output.content.extend(shown(part, limits).await?);
+    }
+    if call.in_script {
+        let texts = output.content.iter().filter_map(|part| match part {
+            Content::Text { text } => Some(text.clone()),
+            Content::File { .. } => None,
+        });
+        let text = joined(texts);
+        // Models expect data to be data already, even if the server does not promise any.
+        let is_data = tool.tool.output_schema.is_none() && text.starts_with(['{', '[']);
+        let data = is_data.then(|| serde_json::from_str(&text).ok()).flatten();
+        output.value = Some(match result.structured_content {
+            Some(value) => value,
+            None if text.is_empty() => Value::Null,
+            None => data.unwrap_or_else(|| text.into()),
+        });
+        return Ok(output);
     }
     if output.content.is_empty() {
         output.content.push(Content::text(result.structured_content.unwrap_or_default().to_string()));
@@ -152,13 +243,14 @@ struct Which {
 }
 
 async fn list(call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-    let Which { server } = arguments(LIST, input)?;
+    let Which { server } = call.arguments(LIST, input)?;
     let place = &call.turn.place;
     let servers = server.clone().map_or_else(|| place.names(), |server| vec![server]);
     call.ask(Wish { action: LIST, resources: servers.clone(), save: servers, metadata: Some(json!({})) }).await?;
     let mut found = place.resources(server.as_deref()).await;
     found.leave_out_pages();
-    Ok(Output::text(json!(found).to_string()))
+    let found = json!(found);
+    Ok(Output::text(found.to_string()).giving(call, || found))
 }
 
 #[derive(Deserialize)]
@@ -169,7 +261,7 @@ struct Address {
 }
 
 async fn read(call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-    let Address { server, uri } = arguments(READ, input)?;
+    let Address { server, uri } = call.arguments(READ, input)?;
     let wish = Wish {
         action: READ,
         resources: vec![format!("{server}:{uri}")],
@@ -208,8 +300,10 @@ async fn read(call: &Call<'_>, input: Value) -> Result<Output, Failure> {
             _ => {}
         }
     }
+    let found = json!({"server": server, "uri": uri, "contents": plain});
     if !has_file {
-        content = vec![Content::text(json!({"server": server, "uri": uri, "contents": plain}).to_string())];
+        // In a script nobody but the script needs to read it.
+        content = vec![Content::text(found.to_string())];
     }
-    Ok(Output { content, ..Output::default() })
+    Ok(Output { content, ..Output::default() }.giving(call, || found))
 }

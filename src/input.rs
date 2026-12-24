@@ -88,7 +88,7 @@ impl Mismatch {
         let path: String = steps.collect();
         let problem = Self { path: vec![], nullable: false, ..self.clone() }.to_string();
         match path.trim_start_matches('.') {
-            "" => format!("- {problem}"),
+            "" => format!("- root: {problem}"),
             path => format!("- {path}: {problem}"),
         }
     }

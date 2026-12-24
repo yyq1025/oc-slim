@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
 use super::output::{MAX_BYTES, MAX_LINES};
-use super::{Call, Failure, Output, Tool, arguments};
+use super::{Call, Failure, Output, Tool, given};
 use crate::permission::Wish;
 use crate::session::Change;
 use crate::session::message::{Content, Problem};
@@ -67,7 +67,7 @@ impl Tool for Read {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let Input { mut path, offset, limit } = arguments(self.name(), input)?;
+        let Input { mut path, offset, limit } = call.arguments(self.name(), input)?;
         let mut target = Target::new(call.turn, &path, call.turn.here(), Kind::Any);
         approve(call, &target).await?;
         let mut result = open(&target, &path, offset, limit).await;
@@ -79,7 +79,13 @@ impl Tool for Read {
             approve(call, &target).await?;
             result = open(&target, &path, offset, limit).await;
         }
-        let output = result.map_err(|trouble| match trouble {
+        if let Ok(Opened { oversized: Some(line), .. }) = &result
+            && call.in_script
+        {
+            // A script could not tell an excerpt from the real thing.
+            return Err(Failure::new(line.clone()));
+        }
+        let output = result.map(|opened| opened.output).map_err(|trouble| match trouble {
             Trouble::Missing => Failure::new(missing(&path, &target.path)),
             Trouble::Told(text) if text.is_empty() => Failure::new(format!("Unable to read {path}")),
             Trouble::Told(text) => Problem::new("unknown", text).into(),
@@ -97,13 +103,25 @@ async fn approve(call: &Call<'_>, target: &Target) -> Result<(), Failure> {
     call.ask(Wish { action: "read", resources, save, metadata: None }).await
 }
 
-async fn open(target: &Target, path: &str, offset: Option<i64>, limit: Option<usize>) -> Result<Output, Trouble> {
+struct Opened {
+    output: Output,
+    /// What a script is told of a line that is too long to be read.
+    oversized: Option<String>,
+}
+
+impl From<Output> for Opened {
+    fn from(output: Output) -> Self {
+        Self { output, oversized: None }
+    }
+}
+
+async fn open(target: &Target, path: &str, offset: Option<i64>, limit: Option<usize>) -> Result<Opened, Trouble> {
     let (target, path) = (target.clone(), path.to_owned());
     let most = limit.unwrap_or(MAX_LINES).min(MAX_LINES);
     let read = move || {
         let info = target.path.metadata()?;
         if info.is_dir() {
-            return folder(&target, &path, offset, most);
+            return folder(&target, &path, offset, most).map(Opened::from);
         }
         if !info.is_file() {
             return Err(Trouble::Told(format!("Path is not a file or directory: {}", target.name)));
@@ -116,10 +134,12 @@ async fn open(target: &Target, path: &str, offset: Option<i64>, limit: Option<us
             }
             let data = BASE64_STANDARD.encode(std::fs::read(&target.path)?);
             let uri = format!("data:{mime};base64,{data}");
-            let mut output =
-                Output::text(format!("{kind} read successfully: {path} [{mime}]")).with("truncated", false);
+            let place = url::Url::from_file_path(&target.path).map(String::from).unwrap_or_default();
+            let value = json!({"type": "media", "mime": mime, "name": path, "uri": place});
+            let text = format!("{kind} read successfully: {path} [{mime}]");
+            let mut output = Output { value: Some(value), ..Output::text(text) }.with("truncated", false);
             output.content.push(Content::File { uri, mime: mime.to_owned(), name: Some(path) });
-            return Ok(output);
+            return Ok(output.into());
         }
         let paged = info.len() > MAX_BYTES as u64 || offset.is_some() || limit.is_some();
         file(&target, &path, offset, most, paged)
@@ -170,7 +190,8 @@ fn folder(target: &Target, path: &str, offset: Option<i64>, limit: usize) -> Res
     if more {
         lines.push(continued(next));
     }
-    Ok(Output::text(lines.join("\n")).with("truncated", more))
+    let value = given(json!({"type": "directory", "next": more.then_some(next), "entries": shown}));
+    Ok(Output { value: Some(value), ..Output::text(lines.join("\n")) }.with("truncated", more))
 }
 
 /// Without regard to upper and lower case, as people sort names.
@@ -186,11 +207,13 @@ fn continued(next: usize) -> String {
 struct Line {
     start: Vec<u8>,
     size: usize,
+    /// Whether there is a line break behind it.
+    ended: bool,
 }
 
 impl Line {
     fn next(input: &mut impl BufRead) -> std::io::Result<Option<Self>> {
-        let mut line = Self { start: vec![], size: 0 };
+        let mut line = Self { start: vec![], size: 0, ended: false };
         let mut any = false;
         loop {
             let bytes = input.fill_buf()?;
@@ -206,6 +229,7 @@ impl Line {
             let used = piece.len() + usize::from(end.is_some());
             input.consume(used);
             if end.is_some() {
+                line.ended = true;
                 return Ok(Some(line));
             }
         }
@@ -225,7 +249,7 @@ fn count(path: &Path) -> std::io::Result<usize> {
     Ok(count)
 }
 
-fn file(target: &Target, path: &str, offset: Option<i64>, limit: usize, paged: bool) -> Result<Output, Trouble> {
+fn file(target: &Target, path: &str, offset: Option<i64>, limit: usize, paged: bool) -> Result<Opened, Trouble> {
     let wanted = offset.filter(|offset| *offset != 0).unwrap_or(1);
     let total = if wanted == 1 { None } else { Some(count(&target.path)?) };
     let (first, past_end) = match (wanted, total) {
@@ -239,9 +263,11 @@ fn file(target: &Target, path: &str, offset: Option<i64>, limit: usize, paged: b
     let (mut number, mut start, mut size) = (0, first, 0);
     let mut next = None;
     let mut oversized = None;
+    let mut ended = false;
     let binary = || Trouble::Told(format!("Cannot read binary file: {}", target.name));
     while let Some(line) = Line::next(&mut input)? {
         number += 1;
+        ended = line.ended;
         if line.start.contains(&0) {
             return Err(binary());
         }
@@ -293,7 +319,20 @@ fn file(target: &Target, path: &str, offset: Option<i64>, limit: usize, paged: b
         ),
         false => String::new(),
     };
-    let mut shown = match oversized.filter(|_| lines.is_empty()) {
+    let oversized = oversized.filter(|_| lines.is_empty());
+    let skipped = oversized.as_ref().map(|(number, line)| {
+        let more = next.map(|next| format!(" Continue reading with offset: {next}.")).unwrap_or_default();
+        let (size, most) = (big(line.size), big(MAX_BYTES));
+        format!("Line {number} is {size}, more than the {most} one read returns, so it isn't shown.{more}")
+    });
+    let mut content = lines.iter().map(String::as_str).collect::<Vec<_>>().join("\n");
+    if ended && !paged && next.is_none() {
+        // The whole file is given as it is.
+        content.push('\n');
+    }
+    let value = given(json!({"type": "text", "offset": start, "next": next, "content": content}));
+    let truncated = next.is_some() || oversized.is_some();
+    let mut shown = match oversized {
         Some((number, line)) => vec![
             format!("Read file {path}, line {number}{}", note(number)),
             format!("{number}: [line {number} is {}; only its first 2,000 characters are shown below]", big(line.size)),
@@ -307,9 +346,9 @@ fn file(target: &Target, path: &str, offset: Option<i64>, limit: usize, paged: b
             shown
         }
     };
-    let truncated = next.is_some() || shown.get(1).is_some_and(|line| lines.is_empty() && line.contains("[line "));
     shown.extend(next.map(continued));
-    Ok(Output::text(shown.join("\n")).with("truncated", truncated))
+    let output = Output { value: Some(value), ..Output::text(shown.join("\n")) }.with("truncated", truncated);
+    Ok(Opened { output, oversized: skipped })
 }
 
 fn big(bytes: usize) -> String {
@@ -464,7 +503,7 @@ mod tests {
         let read = file(&target, "f", offset, limit, true);
         std::fs::remove_file(path).unwrap();
         match read {
-            Ok(output) => match &output.content[0] {
+            Ok(opened) => match &opened.output.content[0] {
                 Content::Text { text } => text.clone(),
                 Content::File { .. } => unreachable!(),
             },

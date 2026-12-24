@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, Failure, Output, Tool, arguments, fields};
+use super::{Call, Failure, Output, Tool, fields};
 use crate::agent;
 use crate::config::settings::Mode;
 use crate::job::Job;
@@ -40,7 +40,7 @@ impl Tool for Subagent {
             // Some models fill in every field.
             fields.retain(|name, value| !(matches!(&**name, "model" | "sessionID") && *value == ""));
         }
-        let Input { agent, description, prompt, model, session } = arguments(self.name(), input)?;
+        let Input { agent, description, prompt, model, session } = call.arguments(self.name(), input)?;
         let (turn, engine) = (call.turn, &call.turn.engine);
         let parent = &turn.session;
         check_depth(call).await?;
@@ -102,7 +102,9 @@ impl Tool for Subagent {
              instructions while it runs, call subagent again with this sessionID.",
             child.id
         );
-        Ok(Output { metadata, ..Output::text(text) })
+        let value = || json!({"sessionID": child.id, "status": "running", "output": text});
+        let output = Output { metadata, ..Output::text(text.clone()) };
+        Ok(output.giving(call, value))
     }
 }
 

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Call, Failure, Output, Tool, arguments, fields};
+use super::{Call, Failure, Output, Tool, fields};
 use crate::form::{Choice, Field, Kind, New};
 use crate::permission::Wish;
 use crate::session::message::Problem;
@@ -54,7 +54,7 @@ impl Tool for Question {
     }
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let Input { questions } = arguments(self.name(), input)?;
+        let Input { questions } = call.arguments(self.name(), input)?;
         let wish = Wish { action: "question", resources: vec!["*".to_owned()], ..Wish::default() };
         call.ask(wish).await?;
         let field = |(index, one): (usize, &One)| Field {
@@ -88,6 +88,8 @@ impl Tool for Question {
         let told = told.collect::<Vec<_>>().join(", ");
         let text =
             format!("User has answered your questions: {told}. You can now continue with the user's answers in mind.");
-        Ok(Output::text(text).with("answers", json!(answers)).with("truncated", false))
+        let answers = json!(answers);
+        let output = Output { whole: true, ..Output::text(text) }.with("answers", answers.clone());
+        Ok(output.giving(call, || json!({"answers": answers})))
     }
 }
