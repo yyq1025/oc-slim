@@ -91,5 +91,6 @@ all = { level = "warn", priority = -1 }
 opt-level = 1
 
 [profile.release]
-lto = "thin"
+# LTO made neither speed nor size better, but every build two minutes longer.
+incremental = true
 strip = true
