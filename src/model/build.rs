@@ -134,6 +134,7 @@ pub fn build(
         handle,
         http,
         reference: wanted.clone().full(),
+        account: None,
         name: model.name.clone(),
         capabilities: model.capabilities.clone(),
         cache: life,

@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use super::info::{self, Activation, CacheCost, Cost, Fields, Overlay, Provider, Tier, Variant, merge};
 use super::shelf::{Models, Shelf};
 use super::variants::{self, Reasoning};
+use super::workspace::{OPENCODE, Offer};
 use super::{Chosen, Missing, cloud, package};
 use crate::account::method::{self, Method};
 use crate::account::{Accounts, Connection, Integration};
@@ -29,7 +30,7 @@ const PROVIDERS_OWN: [&str; 5] = ["timeout", "headerTimeout", "chunkTimeout", "t
 /// What the settings say about a provider.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-struct Wanted {
+pub struct Wanted {
     /// The provider it is another name for.
     canonical: Option<String>,
     name: Option<String>,
@@ -108,6 +109,7 @@ pub struct Ready {
 pub struct Catalog {
     shelf: Arc<Shelf>,
     accounts: Accounts,
+    offer: Arc<Offer>,
     /// The settings of all files, least important first.
     wanted: Vec<(String, Wanted)>,
     default: Option<Model>,
@@ -118,8 +120,15 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    pub fn new(entries: &[Entry], shelf: Arc<Shelf>, accounts: Accounts, recent: Option<Model>, home: PathBuf) -> Self {
-        let (mut wanted, mut default) = (vec![], None);
+    pub fn new(
+        entries: &[Entry],
+        shelf: Arc<Shelf>,
+        accounts: Accounts,
+        offer: Arc<Offer>,
+        recent: Option<Model>,
+        home: PathBuf,
+    ) -> Self {
+        let (mut wanted, mut default) = (vec![], offer.default.clone());
         for entry in entries {
             let Entry::Document { info, .. } = entry else { continue };
             for (id, value) in info.providers.iter().filter_map(Value::as_object).flatten() {
@@ -133,7 +142,7 @@ impl Catalog {
                 default = Some(Model { id, provider, variant: choice.variant.clone() });
             }
         }
-        Self { shelf, accounts, wanted, default, recent, home, ready: Mutex::default() }
+        Self { shelf, accounts, offer, wanted, default, recent, home, ready: Mutex::default() }
     }
 
     fn wanted(&self, id: &str) -> impl Iterator<Item = &Wanted> {
@@ -178,6 +187,9 @@ impl Catalog {
 
     /// The account of `provider` that is in use.
     fn connection(&self, id: &str) -> Option<Connection> {
+        if self.offer.has(id) {
+            return self.offer.connection.clone();
+        }
         self.integration(id)?.connections(&self.accounts).into_iter().next()
     }
 
@@ -199,7 +211,7 @@ impl Catalog {
     /// The providers one can use.
     pub fn providers(&self) -> Vec<Arc<Ready>> {
         let mut ids: Vec<_> = self.shelf.heads.iter().map(|head| head.id.as_str()).collect();
-        for (id, _) in &self.wanted {
+        for (id, _) in self.offer.providers.iter().chain(&self.wanted) {
             if !ids.contains(&id.as_str()) {
                 ids.push(id);
             }
@@ -216,7 +228,7 @@ impl Catalog {
 
     /// Whether there is an account for it, or none is needed.
     fn is_usable(&self, id: &str) -> bool {
-        if self.wanted(id).next().is_some() {
+        if self.offer.has(id) || self.wanted(id).next().is_some() {
             return true;
         }
         let Some(head) = self.shelf.head(id) else { return false };
@@ -228,13 +240,17 @@ impl Catalog {
     fn build(&self, id: &str) -> Option<Ready> {
         let connection = self.connection(id);
         let original = self.original(id, connection.as_ref());
-        let is_wanted = self.wanted(id).next().is_some();
+        let is_wanted = self.offer.has(id) || self.wanted(id).next().is_some();
         if !is_wanted && original.is_none() {
             return None;
         }
         let mut provider =
             original.unwrap_or_else(|| Provider { id: id.to_owned(), name: id.to_owned(), ..Provider::default() });
         let mut models = self.shelf.models(id).as_ref().clone();
+        for (_, offered) in self.offer.providers.iter().filter(|(other, _)| other == id) {
+            self.apply(offered, &mut provider, &mut models);
+            provider.integration = Some(OPENCODE.to_owned());
+        }
         for wanted in self.wanted(id) {
             self.apply(wanted, &mut provider, &mut models);
         }
@@ -420,7 +436,11 @@ impl Catalog {
             overlay.add(&variant.ok_or_else(|| Missing::Variant(wanted.clone()))?.overlay);
         }
         let secret = ready.connection.as_ref().and_then(Connection::secret);
-        super::build::build(wanted, &ready.provider, model, overlay, secret)
+        let account = match &ready.connection {
+            Some(Connection::Account(credential)) => Some(credential.id.clone()),
+            _ => None,
+        };
+        Ok(Chosen { account, ..super::build::build(wanted, &ready.provider, model, overlay, secret)? })
     }
 }
 

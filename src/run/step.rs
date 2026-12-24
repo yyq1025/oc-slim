@@ -289,6 +289,7 @@ async fn attempt(
         message: answer.message.clone(),
         agent: turn.agent.id.clone(),
         model: model.reference.clone(),
+        account: model.account.clone(),
         snapshot: start.clone(),
         started,
     };

@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::Catalog;
 use super::shelf::Shelf;
+use super::workspace::Workspace;
 use crate::account::store::Store;
 use crate::config::Entry;
 use crate::db::Database;
@@ -33,6 +34,7 @@ pub struct Models {
     db: Database,
     bus: Bus,
     pub accounts: Arc<Store>,
+    workspace: Workspace,
     client: reqwest::Client,
 }
 
@@ -42,7 +44,8 @@ impl Models {
         // A list of an older version of this server may not fit any more. The next one will.
         let stored = std::fs::read(&file).ok().and_then(|packed| Shelf::unpack(packed).ok());
         let shelf = RwLock::new(Arc::new(stored.unwrap_or_else(Shelf::bundled)));
-        Self { shelf, file, home: paths.home.clone(), db, bus, accounts, client }
+        let workspace = Workspace::new(accounts.clone(), client.clone());
+        Self { shelf, file, home: paths.home.clone(), db, bus, accounts, workspace, client }
     }
 
     /// What can be used with these settings.
@@ -54,8 +57,20 @@ impl Models {
             Ok(model.and_then(|model| serde_json::from_value::<Model>(model).ok()))
         };
         let recent = self.db.read(recent).await?;
+        let offer = self.workspace.offer().await;
         let shelf = self.shelf.read().unwrap().clone();
-        Ok(Catalog::new(entries, shelf, self.accounts.all(), recent, self.home.clone()))
+        Ok(Catalog::new(entries, shelf, self.accounts.all(), offer, recent, self.home.clone()))
+    }
+
+    /// Notices when the workspace of the user gets or loses models.
+    pub async fn follow_workspace(self: Arc<Self>, stop: CancellationToken) {
+        while let Some(is_new) = stop.run_until_cancelled(self.workspace.renew()).await {
+            if is_new {
+                for kind in ["provider.updated", "model.updated"] {
+                    self.bus.publish(Event::new(kind, json!({})));
+                }
+            }
+        }
     }
 
     /// Looks for a newer list now and then.

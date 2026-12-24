@@ -187,8 +187,9 @@ pub async fn run(context: &Context<'_>, cause: Cause) -> Result<(), End> {
         }
     };
     let (cost, tokens) = summary.spent.unzip();
-    let model = model.reference.clone();
-    let ended = Change::CompactionEnded { reason, model, text: summary.text, cost, tokens, keep: summary.keep };
+    let (model, account) = (model.reference.clone(), model.account.clone());
+    let ended =
+        Change::CompactionEnded { reason, model, account, text: summary.text, cost, tokens, keep: summary.keep };
     Ok(turn.log.tell(ended).await?)
 }
 

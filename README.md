@@ -90,7 +90,7 @@ the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-
 cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim --port {port} --resume"
 ```
 
-All 93 scenarios give the same result.
+All 94 scenarios give the same result.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
 
@@ -113,7 +113,7 @@ All 93 scenarios give the same result.
 | `attachment.rs`, `media.rs` | files that come along with a message; large pictures are made smaller |
 | `skill/`, `command.rs`, `markdown.rs` | skills and commands from the user's folders |
 | `job.rs`, `lock.rs` | what runs in the background; locks by name |
-| `model/` | the model catalog: `catalog.bin` is what models.dev offered when it was packed, `feed.rs` fetches newer ones, `package.rs` opens a provider with the SDK |
+| `model/` | the model catalog: `catalog.bin` is what models.dev offered when it was packed, `feed.rs` fetches newer ones, `workspace.rs` asks OpenCode what its key opens (such as OpenCode Go), `package.rs` opens a provider with the SDK |
 | `account/` | API keys and logins, and which methods a provider has |
 | `agent/` | agents from the settings and from Markdown files |
 | `vcs.rs`, `find.rs` | what git knows about a folder; finds files by parts of their names |
@@ -137,6 +137,8 @@ never hear of something that is not stored.
 
 - Settings in the format of opencode 1 are not read, except `small_model`.
 - Settings managed by a company (system folder, macOS profiles, Windows policies) are not read.
+- Of an OpenCode workspace, only its models are used, and not its instructions, skills, tool servers or web search. If it has
+  policies, its models are left out too, because they are not enforced here.
 - A session's folder given as a relative path is taken as is; opencode fails with status 500.
 - Event feeds are not compressed.
 - Pictures and other attachments stay in the message. opencode can keep them in files of their own; those are read.

@@ -130,6 +130,8 @@ pub struct Assistant {
     pub time: AssistantTimes,
     pub agent: String,
     pub model: Model,
+    #[serde(rename = "credentialID")]
+    pub account: Option<String>,
     #[serde(default)]
     pub content: Vec<Part>,
     pub snapshot: Option<Snapshots>,

@@ -112,6 +112,8 @@ pub enum Change {
         message: String,
         agent: String,
         model: Model,
+        #[serde(rename = "credentialID")]
+        account: Option<String>,
         snapshot: Option<String>,
         started: i64,
     },
@@ -257,6 +259,8 @@ pub enum Change {
     CompactionEnded {
         reason: Trigger,
         model: Model,
+        #[serde(rename = "credentialID")]
+        account: Option<String>,
         text: String,
         cost: Option<f64>,
         tokens: Option<Tokens>,
@@ -525,8 +529,8 @@ pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: C
             line.add(write, "synthetic", json!({"text": text, "description": description, "metadata": metadata}))?;
         }
 
-        Change::StepStarted { message, agent, model, snapshot, started } => {
-            line.step_started(write, message, agent, model, snapshot, started)?;
+        Change::StepStarted { message, agent, model, account, snapshot, started } => {
+            line.step_started(write, message, agent, (model, account), snapshot, started)?;
             touch(write, id, now)?;
         }
         Change::FirstToken { message } => {
@@ -566,12 +570,13 @@ pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: C
             let id = input.unwrap_or_else(|| line.id.clone());
             transcript::Line { id, ..line }.compaction_started(write, reason.name())?;
         }
-        Change::CompactionEnded { reason, model, text, cost, tokens, keep } => {
+        Change::CompactionEnded { reason, model, account, text, cost, tokens, keep } => {
             let data = json!({
                 "metadata": keep.map(|keep| json!({"keepID": keep})),
                 "status": "completed",
                 "reason": reason,
                 "model": model,
+                "credentialID": account,
                 "summary": text,
                 "cost": cost,
                 "tokens": tokens,

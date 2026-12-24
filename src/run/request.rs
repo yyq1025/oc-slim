@@ -195,12 +195,20 @@ fn ran(tool: &ToolPart) -> bool {
     tool.time.ran.is_some() || matches!(tool.state, ToolState::Completed { .. })
 }
 
+/// Unless both are known, nothing speaks against it.
+fn is_same_account(recorded: Option<&str>, current: Option<&str>) -> bool {
+    recorded.zip(current).is_none_or(|(recorded, current)| recorded == current)
+}
+
 /// An answer and the results of its tools. Of an answer that was cut off, only what the model can go on from is kept.
 fn answer(answer: &Assistant, model: &Chosen) -> Vec<ai::Message> {
-    let same_model = answer.model.provider == model.reference.provider && answer.model.id == model.reference.id;
+    // What a model has encrypted or signed, it only takes back for the same account.
+    let is_own = answer.model.provider == model.reference.provider
+        && answer.model.id == model.reference.id
+        && is_same_account(answer.account.as_deref(), model.account.as_deref());
     let key = model.handle.metadata_key().to_owned();
     let native = |native: &Option<Native>| {
-        native.clone().filter(|_| same_model).map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
+        native.clone().filter(|_| is_own).map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
     };
     let failed = answer.error.as_ref().is_some_and(|error| error.kind != "aborted");
     let cut = answer.error.is_some() || answer.finish.is_none();
@@ -306,5 +314,18 @@ fn part(content: &Content) -> ai::ToolResultContentPart {
             mime: mime.clone(),
             filename: name.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounts() {
+        for (recorded, current) in [(Some("a"), Some("a")), (None, Some("a")), (Some("a"), None)] {
+            assert!(is_same_account(recorded, current));
+        }
+        assert!(!is_same_account(Some("a"), Some("b")));
     }
 }

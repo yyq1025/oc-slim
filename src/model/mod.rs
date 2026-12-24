@@ -10,6 +10,7 @@ mod package;
 mod shelf;
 mod source;
 mod variants;
+mod workspace;
 
 use std::fmt;
 use std::time::Duration;
@@ -32,6 +33,8 @@ const MIN_OUTPUT: u64 = 1024;
 #[derive(Debug, Clone)]
 pub struct Chosen {
     pub reference: Model,
+    /// The account that pays, unless the key comes from somewhere else.
+    pub account: Option<String>,
     pub name: String,
     pub handle: ai::Model,
     pub http: ai::HttpOptions,
