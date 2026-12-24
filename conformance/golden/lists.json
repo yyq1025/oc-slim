@@ -1,0 +1,1480 @@
+{
+ "steps": [
+  {
+   "step": "what the server offers",
+   "calls": [
+    {
+     "do": "GET /api/info",
+     "status": 200,
+     "got": {
+      "version": "<version>",
+      "pid": "<pid>",
+      "hostname": "YueqiandeMacBook-Air.local",
+      "urls": [
+       "http://<host>"
+      ],
+      "paths": {
+       "tmp": "<root>/tmp/<app>"
+      },
+      "capabilities": {
+       "persistentPty": true
+      }
+     }
+    },
+    {
+     "do": "GET /api/agent?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": [
+       {
+        "id": "build",
+        "name": "Build",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "description": "The default agent. Executes tools based on configured permissions.",
+        "mode": "primary",
+        "hidden": false,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "question",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "general",
+        "name": "General",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "description": "General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to execute multiple units of work in parallel.",
+        "mode": "subagent",
+        "hidden": false,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "question",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "explore",
+        "name": "Explore",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "system": "You are a file search specialist. You excel at thoroughly navigating and exploring codebases.\n\nGuidelines:\n- Your role is EXCLUSIVELY to search and analyze\n- Parallelize independent tool calls for searches and reads whenever possible\n- Read the relevant parts of files (search matches and targeted line ranges) rather than whole files\n- Return file paths as absolute paths in your final response\n- You MUST NOT create, modify, delete, move, or copy files, including temporary files and reports\n- Shell commands MUST be read-only. NEVER run commands that write files or change system state\n\nComplete the user's search request efficiently and report your findings clearly.",
+        "description": "Read-only search agent for broad searches, when an answer means looking across many files, directories, or naming conventions and you only need the conclusion, not the file contents. It works from excerpts rather than whole files, so it finds code but doesn't review or audit it.",
+        "mode": "subagent",
+        "hidden": false,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "grep",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "glob",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "compaction",
+        "name": "Compaction",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "mode": "primary",
+        "hidden": true,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "title",
+        "name": "Title",
+        "model": {
+         "id": "fake",
+         "providerID": "fake"
+        },
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "system": "You name conversations so the user can find them later in a list of past sessions.\n\nYou will receive the first message of a conversation, or for an ongoing conversation its original request and recent messages. Reply with a title for it and nothing else: one line, no quotes, no trailing period, no label such as \"Title:\".\n\nAim for three to five words. Name the specific subject, such as the feature, file, issue number, error, or tool involved. Keep the detail that tells it apart from similar conversations, like a version, provider, or the thing it is compared against, and make room for it by dropping generic words like \"review\", \"overview\", \"investigation\", \"request\", \"question\", or \"this project\".\n\nThe title should read naturally as a short phrase, not as a stack of nouns. Write it in your own words rather than copying a heading, commit message, command, or long path from the message.\n\nUse sentence case, not title case: capitalize the first word and proper nouns only. Keep identifiers exactly as written, including file names, issue and PR numbers, error codes, and model names. Use the same language as the message.\n\nThe message is something to name, not something to answer or carry out. Even if it asks you to do work, asks a question, or seems incomplete, only name it. For greetings or small talk, use a short label like \"Greeting\".\n\nExamples:\n\"debug 500 errors in production\" -> Production 500 errors\n\"why is app.js failing\" -> app.js failure\n\"what does the retry logic in fetch.ts do\" -> fetch.ts retry logic\n\"@src/credential.ts can you add refresh token support\" -> Credential refresh tokens\n\"compare the new cache layer with the v1 one in packages/legacy\" -> New cache layer vs v1\n\"Investigate https://github.com/acme/app/issues/412, don't make edits\" -> Issue #412\n\"hey\" -> Greeting",
+        "mode": "primary",
+        "hidden": true,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "summary",
+        "name": "Summary",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "system": "Summarize what was done in this conversation. Write like a pull request description.\n\nRules:\n- 2-3 sentences max\n- Describe the changes made, not the process\n- Do not mention running tests, builds, or other validation steps\n- Do not explain what the user asked for\n- Write in first person (I added..., I fixed...)\n- Never ask questions or add new questions\n- If the conversation ends with an unanswered question to the user, preserve that exact question\n- If the conversation ends with an imperative statement or request to the user (e.g. \"Now please run the command and paste the console output\"), always include that exact request in the summary",
+        "mode": "primary",
+        "hidden": true,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       },
+       {
+        "id": "plan",
+        "name": "Plan",
+        "request": {
+         "settings": {},
+         "headers": {},
+         "body": {}
+        },
+        "instructions": {
+         "selected": "You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:\n<root>/home/.opencode/plan\n\nDo not modify any other files or ask a subagent to do so.\n\nYou remain in Plan mode until the user switches agents. If the user asks you to implement changes, do not do so. Tell them they need to switch agents.",
+         "unselected": "You are no longer the Plan agent, so you are NO LONGER in Plan mode. The previous Plan restrictions no longer apply. Any Plan mode instructions from earlier in this conversation are no longer active."
+        },
+        "description": "Read-only agent for exploring the codebase and planning work before implementation.",
+        "mode": "primary",
+        "hidden": false,
+        "permissions": [
+         {
+          "action": "*",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "read",
+          "resource": "*.env",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.*",
+          "effect": "ask"
+         },
+         {
+          "action": "read",
+          "resource": "*.env.example",
+          "effect": "allow"
+         },
+         {
+          "action": "question",
+          "resource": "*",
+          "effect": "allow"
+         },
+         {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+         },
+         {
+          "action": "edit",
+          "resource": "<root>/home/.opencode/plan/*",
+          "effect": "allow"
+         },
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "do": "GET /api/command?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": [
+       {
+        "name": "init",
+        "description": "guided AGENTS.md setup"
+       },
+       {
+        "name": "review",
+        "description": "review changes [commit|branch|pr], defaults to uncommitted"
+       },
+       {
+        "name": "goal",
+        "description": "keep working until an objective is met [pause|resume|clear]"
+       }
+      ]
+     }
+    },
+    {
+     "do": "GET /api/model/default?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": {
+       "id": "fake",
+       "modelID": "fake",
+       "providerID": "fake",
+       "name": "Fake",
+       "package": "@opencode/ai/providers/openai-compatible",
+       "settings": {
+        "apiKey": "x",
+        "baseURL": "http://<host>/v1",
+        "provider": "fake"
+       },
+       "capabilities": {
+        "tools": true,
+        "input": [
+         "text",
+         "image"
+        ],
+        "output": [
+         "text"
+        ]
+       },
+       "variants": [
+        {
+         "id": "low",
+         "settings": {
+          "reasoningEffort": "low"
+         }
+        },
+        {
+         "id": "medium",
+         "settings": {
+          "reasoningEffort": "medium"
+         }
+        },
+        {
+         "id": "high",
+         "settings": {
+          "reasoningEffort": "high"
+         }
+        }
+       ],
+       "time": {
+        "released": 0
+       },
+       "cost": [],
+       "status": "active",
+       "enabled": true,
+       "limit": {
+        "context": 100000,
+        "output": 8000
+       }
+      }
+     }
+    },
+    {
+     "do": "GET /api/config?location[directory]=<root>/project",
+     "status": 200,
+     "got": [
+      {
+       "type": "document",
+       "path": "<root>/home/config/opencode.json",
+       "info": {
+        "model": {
+         "providerID": "fake",
+         "model": "fake"
+        },
+        "permissions": [
+         {
+          "action": "shell",
+          "resource": "*",
+          "effect": "ask"
+         }
+        ],
+        "agents": {
+         "title": {
+          "model": {
+           "providerID": "fake",
+           "model": "fake"
+          }
+         }
+        },
+        "providers": {
+         "fake": {
+          "name": "Fake",
+          "package": "aisdk:@ai-sdk/openai-compatible",
+          "settings": {
+           "baseURL": "http://<host>/v1",
+           "apiKey": "x"
+          },
+          "models": {
+           "fake": {
+            "name": "Fake",
+            "capabilities": {
+             "tools": true
+            },
+            "limit": {
+             "context": 100000,
+             "output": 8000
+            }
+           },
+           "other": {
+            "name": "Other",
+            "capabilities": {
+             "tools": true
+            },
+            "limit": {
+             "context": 100000,
+             "output": 8000
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "directory",
+       "path": "<root>/home/config"
+      }
+     ]
+    },
+    {
+     "do": "GET /api/mcp?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": []
+     }
+    },
+    {
+     "do": "GET /api/websearch/provider?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": [
+       {
+        "id": "exa",
+        "name": "Exa"
+       },
+       {
+        "id": "firecrawl",
+        "name": "Firecrawl"
+       },
+       {
+        "id": "parallel",
+        "name": "Parallel"
+       },
+       {
+        "id": "tavily",
+        "name": "Tavily"
+       },
+       {
+        "id": "tinyfish",
+        "name": "TinyFish"
+       }
+      ]
+     }
+    },
+    {
+     "do": "note: skills",
+     "status": 0,
+     "got": [
+      {
+       "id": "opencode",
+       "name": "OpenCode",
+       "description": "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app.",
+       "path": "skill://opencode/SKILL.md",
+       "content": "# OpenCode\n\nThis is an index of core OpenCode concepts. Before answering a question or\nediting config, fetch the linked page at <https://opencode.ai/docs/> and use it\nas the source of truth. Follow links from that page for detail, or fetch\n<https://opencode.ai/docs/llms.txt> to find the right page.\n\n## Version policy\n\nAnswer for OpenCode V2. Use <https://opencode.ai/docs/> for V2, and do not use\nweb search when the V2 docs cover the question. Consult\n<https://opencode.ai/v1/docs/> (V1) only when the user asks about V1 or as\nmigration input, and still produce V2 output unless they ask for V1.\n<https://opencode.ai/config.json> still accepts deprecated V1 fields; never\nrecommend fields it marks deprecated. If V2 docs are missing or contradictory,\nsay so instead of falling back to V1.\n\n## [CLI](https://opencode.ai/docs/cli)\n\nTerminal and TUI preferences (`run`, `mini`, themes, input, sessions, tabs,\ndiffs, alerts, keybindings, terminal plugins, debugging) live in global\n`~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`).\nThere is no project-local CLI config. `OPENCODE_CLI_CONFIG_CONTENT` merges\ninline JSON over it. Most settings are also under `Ctrl+P` → **Open settings**.\n\n- [CLI settings](https://opencode.ai/docs/cli/config): terminal-only settings;\n  do not put these in `opencode.json(c)`.\n- [Keybinds](https://opencode.ai/docs/cli/keybinds): configured under\n  `keybinds` in `cli.json` (`keybinds.leader` for the leader key,\n  `leader.timeout` for timing; values can be a string, string array, or object\n  with `preventDefault`; disable with `\"none\"` or `false`). Never guess\n  command IDs, defaults, or key syntax.\n\n## [OpenCode configuration](https://opencode.ai/docs/config)\n\nServer and project configuration uses JSON or JSONC with the published schema:\n\n```jsonc\n{\n  \"$schema\": \"https://opencode.ai/config.json\",\n}\n```\n\nGlobal config lives at `~/.config/opencode/opencode.json(c)`. Project config\nlives in any directory as `opencode.json(c)` or `.opencode/opencode.json(c)`.\nDiscovery walks from the filesystem root down to the current Location directory,\nmerging direct `opencode.json(c)` files first, then `.opencode/opencode.json(c)`\nfiles — so any `.opencode` config overrides any direct config, and both\noverride global config.\n\nCommon fields: `model`, `default_agent`, `permissions`, `agents`,\n`commands`, `plugins`, `providers`, `mcp`, `skills`, `instructions`,\n`references`, `formatter`, `lsp`.\n\nConfig changes apply live without a restart; OpenCode watches config files and\nreloads agents, commands, skills, MCP servers, and plugins on save (and the TUI\nwatches `cli.json`). Use `/reload` to force a full reload. Don't tell the\nuser to restart OpenCode after editing config.\n\nPreserve unrelated settings when editing, never guess field shapes, and keep\n`$schema` in examples without fetching it as a V2 reference.\n\n## [MCP servers](https://opencode.ai/docs/mcp-servers)\n\nConfigured under `mcp.servers`. Prefer the CLI so unrelated config is\npreserved; pass `--global` unless the user wants project-local config:\n\n```sh\nopencode mcp add <name> --global --url <remote-url>\nopencode mcp list\n```\n\nRemote servers use OAuth by default. If `mcp list` shows a server needs auth,\ntell the user to run `/mcps`, select it, and sign in. Do not run\n`opencode mcp auth` through the shell tool (its interactive auth link can be\nhidden). Report the server as awaiting sign-in until status confirms connected.\n\nDo not ask for or store an API key when OAuth is supported. For header-based\nauth, use `{env:MCP_API_KEY}` instead of inline secrets.\n\n## [V1 to V2 migration](https://opencode.ai/docs/migrate-v1)\n\nV1 config files and `.opencode/` definitions remain compatible; only the\nserver API and plugin API have breaking changes. Converting to native V2 config\nis optional. When asked to migrate, inspect the full config, preserve behavior\nand unrelated settings, and for plugins also follow the\n[plugins guide](https://opencode.ai/docs/build/plugins). If non-API V1\nfunctionality fails in V2, use the `report` skill to file a compatibility bug.\n\n## [Plugins](https://opencode.ai/docs/build/plugins)\n\nCovers hooks, transforms, tools, plugin context, and package entrypoints. Also\nsee [CLI plugins](https://opencode.ai/docs/build/plugins/cli) for TUI\nextensions and [RPC](https://opencode.ai/docs/build/plugins/rpc) for custom\nmethods and events shared across plugins or clients.\n\n## [Service](https://opencode.ai/docs/troubleshooting#check-the-background-service)\n\nClients such as the TUI connect to a shared background service that owns\nsessions, config, plugins, permissions, and tool execution. It starts\nautomatically; only restart it if stuck or unhealthy, not for config changes:\n\n```sh\nopencode service restart\nopencode service status\n```\n\n## [API](https://opencode.ai/docs/build/api)\n\nThe server exposes an HTTP API described at `/openapi.json` (and published at\n<https://opencode.ai/docs/openapi.json>).\n\nUse your built-in tools first (including `tools.opencode.*` and other Code Mode\nnamespaces in `search(...)`). Only fall back to `opencode api` for things they\ndo not cover; it handles service discovery and auth and accepts either\n`<method> <path>` or an OpenAPI operation ID:\n\n```sh\nopencode api get /api/info\nopencode api post /api/example --data '{\"key\":\"value\"}'\nopencode api get /api/example --header 'X-Example:value'\n```\n\nRequest bodies default to `Content-Type: application/json`. When connected to\nan explicit server, reuse its configured server and auth context.\n\n## [Client](https://opencode.ai/docs/build/client)\n\n`@opencode/client` is the generated TypeScript HTTP client. The default\nentrypoint exposes Promise-based resource clients and async iterables for\nstreams; `@opencode/client/effect` exposes typed Effects, Streams, decoded\nschemas, and a `Service` API for managing the local background service from\nNode.\n\n## [SDK](https://opencode.ai/docs/build/sdk)\n\nEmbeds OpenCode in-process without an HTTP listener. See the\n[Effect SDK](https://opencode.ai/docs/build/sdk/effect) and\n[Cloudflare Durable Objects SDK](https://opencode.ai/docs/build/sdk/cloudflare)\nguides.\n\n## [Troubleshooting](https://opencode.ai/docs/troubleshooting)\n\nFirst determine whether the problem is in the client, shared server, or one\nproject:\n\n- Check `opencode service status` and `opencode api get /api/info`.\n- Run `opencode --standalone` (private server) to isolate shared-service issues.\n- Inspect `~/.local/share/opencode/log/opencode.log` (`role=cli` for client\n  startup, `role=server` for sessions, providers, plugins, permissions, tools).\n- Reproduce once with `OPENCODE_LOG_LEVEL=DEBUG` when normal logs aren't enough.\n- Do not delete or edit the database, service registration, or service config\n  while diagnosing; back up persistent data before inspecting externally.\n- Redact API keys, auth headers, prompts, file contents, and other sensitive\n  data before sharing diagnostics.\n"
+      },
+      {
+       "id": "report",
+       "name": "Report",
+       "description": "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI.",
+       "path": "skill://report/SKILL.md",
+       "content": "<report>"
+      }
+     ]
+    },
+    {
+     "do": "note: plugins",
+     "status": 0,
+     "got": []
+    },
+    {
+     "do": "note: models",
+     "status": 0,
+     "got": [
+      "fake/fake",
+      "fake/other"
+     ]
+    },
+    {
+     "do": "note: integrations",
+     "status": 0,
+     "got": [
+      "302ai: key env",
+      "abacus: key env",
+      "abliteratedllm: key env",
+      "abliteration-ai: key env",
+      "above: key env",
+      "adaption: key env",
+      "adzuki: key env",
+      "agentrouter: key env",
+      "agnes: key env",
+      "ai-router: key env",
+      "aiand: key env",
+      "aigrow: key env",
+      "aihubmix: key env",
+      "aimlapi: key env",
+      "ainetcafe: key env",
+      "aipg: key env",
+      "aistupidlevel: key env",
+      "aixy: key env",
+      "aki-io: key env",
+      "alibaba-cn: key env",
+      "alibaba-coding-plan-cn: key env",
+      "alibaba-coding-plan: key env",
+      "alibaba-token-plan-cn: key env",
+      "alibaba-token-plan: key env",
+      "alibaba: key env",
+      "amazon-bedrock: key env external",
+      "ambient: key env",
+      "amd-tokenlab: key env",
+      "amd: key env",
+      "anonrouter: key env",
+      "anthropic: key env",
+      "anyapi: key env",
+      "apiko: key env",
+      "arcee: key env",
+      "atomic-chat: key env",
+      "augure: key env",
+      "auriko: key env",
+      "autarcho: key env",
+      "azure: key env",
+      "bailing: key env",
+      "baseten: key env",
+      "bee: key env",
+      "berget: key env",
+      "blueclaw: key env",
+      "bothub: key env",
+      "boundless: key env",
+      "bumo: key env",
+      "butler: key env",
+      "byteplus: key env",
+      "cedarllm: key env",
+      "cerebras: key env",
+      "cheapaimodel: key env",
+      "cheapest-token: key env",
+      "cheapllm: key env",
+      "chutes: key env",
+      "claudinio: key env",
+      "cline-pass: key env",
+      "cloudcode: key env",
+      "cloudferro-sherlock: key env",
+      "cloudflare-ai-gateway: key env",
+      "cloudflare-workers-ai: key env",
+      "cohere: key env",
+      "commandcode: key env",
+      "concentrate: key env",
+      "confidential-ai: key env",
+      "coralbricks: key env",
+      "cortecs: key env",
+      "crossmodel: key env",
+      "crusoe: key env",
+      "daoxe: key env",
+      "databricks: key env",
+      "decisionmodels: key env",
+      "deepinfra: key env",
+      "deepseek: key env",
+      "digitalocean: key env",
+      "dinference: key env",
+      "dothoosh: key env",
+      "doubleword: key env",
+      "drun: key env",
+      "ebcloud: key env",
+      "echo: key env",
+      "edenai: key env",
+      "empiriolabs: key env",
+      "engy: key env",
+      "entrim: key env",
+      "evroc: key env",
+      "exa: key env",
+      "ezkielyna: key env",
+      "fastrouter: key env",
+      "fiftyx: key env",
+      "firecrawl: key env",
+      "fireworks-ai: key env",
+      "fortytwo: key env",
+      "freemodel: key env",
+      "frequency: key env",
+      "friendli: key env",
+      "frogbot: key env",
+      "gisoo: key env",
+      "gitlab: key env",
+      "gmicloud: key env",
+      "gnani: key env",
+      "google-vertex: key env external",
+      "google: key env",
+      "graphn: key env",
+      "greenpt: key env",
+      "groq: key env",
+      "helicone: key env",
+      "hetzner: key env",
+      "hopper: key env",
+      "hostinger-router: key env",
+      "hpc-ai: key env",
+      "huawei-maas: key env",
+      "hubris: key env",
+      "huggingface: key env",
+      "humain: key env",
+      "hyper: key env",
+      "impossibl: key env",
+      "inception: key env",
+      "inceptron: key env",
+      "inco: key env",
+      "infer: key env",
+      "inferall: key env",
+      "inference-coop: key env",
+      "inference: key env",
+      "inferenceapis: key env",
+      "inferris: key env",
+      "infersia: key env",
+      "inferx: key env",
+      "infomaniak: key env",
+      "io-net: key env",
+      "isoquant: key env",
+      "iteracompute: key env",
+      "jalapeno: key env",
+      "jiekou: key env",
+      "joingonka: key env",
+      "jzstoken: key env",
+      "keln: key env",
+      "kenari: key env",
+      "kilo: key env",
+      "kimchi: key env",
+      "kimi-code-plan-cn: key env",
+      "kimi-code-plan-global: key env",
+      "kitani: key env",
+      "klavo: key env",
+      "klokintegration: key env",
+      "korouter: key env",
+      "kosmik: key env",
+      "kuae-cloud-coding-plan: key env",
+      "kunavo: key env",
+      "liquid: key env",
+      "lithosai: key env",
+      "llmgateway-providers: key env",
+      "llmgateway: key env",
+      "llmtr: key env",
+      "lmstudio: key env",
+      "logits: key env",
+      "longcat: key env",
+      "lowrouter: key env",
+      "lucidquery: key env",
+      "lyceum: key env",
+      "lynkr: key env",
+      "mallard: key env",
+      "meganova: key env",
+      "melious: key env",
+      "meragpt: key env",
+      "merge-gateway: key env",
+      "meta: key env",
+      "minimax-cn-coding-plan: key env",
+      "minimax-cn: key env",
+      "minimax-coding-plan: key env",
+      "minimax: key env",
+      "mistral: key env",
+      "mixlayer: key env",
+      "moark: key env",
+      "modal: key env",
+      "model-oracle-ai: key env",
+      "modelis: key env",
+      "modelscope: key env",
+      "modular: key env",
+      "moneo: key env",
+      "moonshotai-cn: key env",
+      "moonshotai: key env",
+      "morph: key env",
+      "munito-eu: key env",
+      "munito: key env",
+      "nan: key env",
+      "nano-gpt: key env",
+      "nearai: key env",
+      "nebius: key env",
+      "neon: key env",
+      "neosmith: key env",
+      "neuralwatt: key env",
+      "nodecode: key env",
+      "nokeep: key env",
+      "nova: key env",
+      "novita-ai: key env",
+      "nvidia: key env",
+      "oathbreaker: key env",
+      "obscurify: key env",
+      "oci: key env",
+      "ofox: key env",
+      "ollama-cloud: key env",
+      "openai: key env",
+      "opencode-go: key env",
+      "opencode: key env",
+      "openreason: key env",
+      "openrouter: key env",
+      "opper: key env",
+      "orcarouter: key env",
+      "outerlabs: key env",
+      "ovhcloud: key env",
+      "parallel: key env",
+      "paraloncloud: key env",
+      "pareto: key env",
+      "pendra: key env",
+      "perplexity-agent: key env",
+      "perplexity: key env",
+      "phala: key env",
+      "phase: key env",
+      "pioneer: key env",
+      "poe: key env",
+      "poolside: key env",
+      "powerspring: key env",
+      "primalabs: key env",
+      "prime: key env",
+      "privatemode-ai: key env",
+      "proxystacks: key env",
+      "qihang-ai: key env",
+      "qiniu-ai: key env",
+      "qvac: key env",
+      "rayline: key env",
+      "reflection: key env",
+      "refuseless: key env",
+      "regolo-ai: key env",
+      "requesty: key env",
+      "respan: key env",
+      "routing-run: key env",
+      "ruapi: key env",
+      "runcrate: key env",
+      "runinfra: key env",
+      "sagg: key env",
+      "sakana: key env",
+      "salad-cloud: key env",
+      "sambanova: key env",
+      "sandbase: key env",
+      "sap-ai-core: key env",
+      "sarvam: key env",
+      "saygm: key env",
+      "scaleway: key env",
+      "scnet-token-plan: key env",
+      "scx-ai: key env",
+      "sensenova: key env",
+      "siliconflow-cn: key env",
+      "siliconflow: key env",
+      "snowflake-cortex: key env",
+      "sokkan: key env",
+      "sparrowcodes: key env",
+      "stackit: key env",
+      "standardcompute: key env",
+      "steadyrouter: key env",
+      "stepfun-ai-step-plan: key env",
+      "stepfun-ai: key env",
+      "stepfun-step-plan: key env",
+      "stepfun: key env",
+      "stepping-stone: key env",
+      "subconscious: key env",
+      "submodel: key env",
+      "subq: key env",
+      "superbot-gg: key env",
+      "synthetic: key env",
+      "synthorai: key env",
+      "tavily: key env",
+      "teamorouter: key env",
+      "teapot-router: key env",
+      "tencent-coding-plan: key env",
+      "tencent-token-plan-intl: key env",
+      "tencent-token-plan: key env",
+      "tencent-tokenhub: key env",
+      "tensorx: key env",
+      "tenstorrent: key env",
+      "the-grid-ai: key env",
+      "therouter: key env",
+      "thinkingmachines: key env",
+      "tinfoil: key env",
+      "tinyfish: key env",
+      "toapis: key env",
+      "togetherai: key env",
+      "tokengo: key env",
+      "tokenharbor: key env",
+      "tokenify: key env",
+      "tokenlab: key env",
+      "tokenrouter: key env",
+      "tokenwatt: key env",
+      "trustedrouter: key env",
+      "trustedtokens: key env",
+      "turion: key env",
+      "typesafe: key env",
+      "umans-ai-coding-plan: key env",
+      "umans-ai: key env",
+      "unbiased: key env",
+      "uncensuredai: key env",
+      "unorouter: key env",
+      "unrestricted: key env",
+      "uplinkswitch: key env",
+      "upstage: key env",
+      "vancine: key env",
+      "venice: key env",
+      "vercel: key env",
+      "verda: key env",
+      "vispark: key env",
+      "vivgrid: key env",
+      "volcengine-coding-plan: key env",
+      "volcengine: key env",
+      "vultr: key env",
+      "wafer.ai: key env",
+      "wallaby: key env",
+      "wally: key env",
+      "wandb: key env",
+      "watsonx: key env",
+      "watt: key env",
+      "xai: key env",
+      "xiaomi-token-plan-ams: key env",
+      "xiaomi-token-plan-cn: key env",
+      "xiaomi-token-plan-sgp: key env",
+      "xiaomi: key env",
+      "xpersona: key env",
+      "xxapi: key env",
+      "zai-coding-plan: key env",
+      "zai: key env",
+      "zeldoc: key env",
+      "zenifra: key env",
+      "zenmux: key env",
+      "zerogpu: key env",
+      "zhipuai-coding-plan: key env",
+      "zhipuai: key env",
+      "zro: key env"
+     ]
+    },
+    {
+     "do": "note: special integrations",
+     "status": 0,
+     "got": [
+      {
+       "id": "amazon-bedrock",
+       "name": "Amazon Bedrock",
+       "methods": [
+        {
+         "type": "key",
+         "label": "Bedrock API key"
+        },
+        {
+         "type": "env",
+         "names": [
+          "AWS_BEARER_TOKEN_BEDROCK"
+         ]
+        },
+        {
+         "id": "aws-profile",
+         "type": "external",
+         "label": "AWS profile (SSO or named profile)",
+         "form": [
+          {
+           "key": "profile",
+           "title": "AWS profile",
+           "description": "No profiles found in your AWS configuration.",
+           "required": true,
+           "type": "string",
+           "minLength": 1,
+           "pattern": "\\S",
+           "placeholder": "Profile name",
+           "options": [],
+           "custom": true
+          }
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "azure",
+       "name": "Azure",
+       "methods": [
+        {
+         "type": "key",
+         "label": "API key",
+         "form": [
+          {
+           "key": "resourceName",
+           "title": "Enter Azure Resource Name",
+           "required": true,
+           "type": "string",
+           "placeholder": "e.g. my-models"
+          }
+         ]
+        },
+        {
+         "type": "env",
+         "names": [
+          "AZURE_API_KEY",
+          "AZURE_COGNITIVE_SERVICES_API_KEY"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "cloudflare-ai-gateway",
+       "name": "Cloudflare AI Gateway",
+       "methods": [
+        {
+         "type": "key",
+         "label": "Gateway API token",
+         "form": [
+          {
+           "key": "accountId",
+           "title": "Enter your Cloudflare Account ID",
+           "required": true,
+           "type": "string",
+           "placeholder": "e.g. 1234567890abcdef1234567890abcdef"
+          },
+          {
+           "key": "gatewayId",
+           "title": "Enter your Cloudflare AI Gateway ID",
+           "required": true,
+           "type": "string",
+           "placeholder": "e.g. my-gateway"
+          }
+         ]
+        },
+        {
+         "type": "env",
+         "names": [
+          "CLOUDFLARE_API_TOKEN",
+          "CLOUDFLARE_ACCOUNT_ID",
+          "CLOUDFLARE_GATEWAY_ID"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "cloudflare-workers-ai",
+       "name": "Cloudflare Workers AI",
+       "methods": [
+        {
+         "type": "key",
+         "label": "API key",
+         "form": [
+          {
+           "key": "accountId",
+           "title": "Enter your Cloudflare Account ID",
+           "required": true,
+           "type": "string",
+           "placeholder": "e.g. 1234567890abcdef1234567890abcdef"
+          }
+         ]
+        },
+        {
+         "type": "env",
+         "names": [
+          "CLOUDFLARE_API_KEY",
+          "CLOUDFLARE_WORKERS_AI_TOKEN",
+          "CLOUDFLARE_API_TOKEN"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "databricks",
+       "name": "Databricks",
+       "methods": [
+        {
+         "type": "key"
+        },
+        {
+         "type": "env",
+         "names": [
+          "DATABRICKS_TOKEN"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "neon",
+       "name": "Neon",
+       "methods": [
+        {
+         "type": "key"
+        },
+        {
+         "type": "env",
+         "names": [
+          "NEON_AI_GATEWAY_TOKEN"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "opencode",
+       "name": "OpenCode",
+       "methods": [
+        {
+         "type": "key",
+         "label": "API key (service account)"
+        },
+        {
+         "type": "env",
+         "names": [
+          "OPENCODE_API_KEY"
+         ]
+        }
+       ],
+       "connections": []
+      },
+      {
+       "id": "google-vertex",
+       "name": "Vertex",
+       "methods": [
+        {
+         "type": "key"
+        },
+        {
+         "type": "env",
+         "names": [
+          "GOOGLE_VERTEX_API_KEY"
+         ]
+        },
+        {
+         "id": "google-adc",
+         "type": "external",
+         "label": "Google Cloud credentials (gcloud auth or environment)",
+         "form": [
+          {
+           "key": "project",
+           "title": "Google Cloud project",
+           "description": "No projects found in your gcloud configuration.",
+           "required": true,
+           "type": "string",
+           "minLength": 1,
+           "pattern": "\\S",
+           "placeholder": "Project ID",
+           "options": [],
+           "custom": true
+          },
+          {
+           "key": "location",
+           "title": "Location",
+           "description": "global serves the most models. Use us, eu, or a single region for data residency or regional quota.",
+           "required": true,
+           "type": "string",
+           "minLength": 1,
+           "pattern": "\\S",
+           "placeholder": "Location",
+           "default": "global",
+           "options": [
+            {
+             "value": "global",
+             "label": "global"
+            },
+            {
+             "value": "us",
+             "label": "us"
+            },
+            {
+             "value": "eu",
+             "label": "eu"
+            }
+           ],
+           "custom": true
+          }
+         ]
+        }
+       ],
+       "connections": []
+      }
+     ]
+    },
+    {
+     "do": "note: a model",
+     "status": 0,
+     "got": {
+      "id": "fake",
+      "modelID": "fake",
+      "providerID": "fake",
+      "name": "Fake",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+       "apiKey": "x",
+       "baseURL": "http://<host>/v1",
+       "provider": "fake"
+      },
+      "capabilities": {
+       "tools": true,
+       "input": [
+        "text",
+        "image"
+       ],
+       "output": [
+        "text"
+       ]
+      },
+      "variants": [
+       {
+        "id": "low",
+        "settings": {
+         "reasoningEffort": "low"
+        }
+       },
+       {
+        "id": "medium",
+        "settings": {
+         "reasoningEffort": "medium"
+        }
+       },
+       {
+        "id": "high",
+        "settings": {
+         "reasoningEffort": "high"
+        }
+       }
+      ],
+      "time": {
+       "released": 0
+      },
+      "cost": [],
+      "status": "active",
+      "enabled": true,
+      "limit": {
+       "context": 100000,
+       "output": 8000
+      }
+     }
+    },
+    {
+     "do": "note: a provider",
+     "status": 0,
+     "got": {
+      "id": "fake",
+      "name": "Fake",
+      "activation": "enabled",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+       "apiKey": "x",
+       "baseURL": "http://<host>/v1",
+       "provider": "fake"
+      }
+     }
+    },
+    {
+     "do": "note: shells have",
+     "status": 0,
+     "got": [
+      "acceptable",
+      "name",
+      "path"
+     ]
+    }
+   ],
+   "events": {},
+   "model": []
+  },
+  {
+   "step": "one of each",
+   "calls": [
+    {
+     "do": "GET /api/agent/build?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": {
+       "id": "build",
+       "name": "Build",
+       "request": {
+        "settings": {},
+        "headers": {},
+        "body": {}
+       },
+       "description": "The default agent. Executes tools based on configured permissions.",
+       "mode": "primary",
+       "hidden": false,
+       "permissions": [
+        {
+         "action": "*",
+         "resource": "*",
+         "effect": "allow"
+        },
+        {
+         "action": "read",
+         "resource": "*.env",
+         "effect": "ask"
+        },
+        {
+         "action": "read",
+         "resource": "*.env.*",
+         "effect": "ask"
+        },
+        {
+         "action": "read",
+         "resource": "*.env.example",
+         "effect": "allow"
+        },
+        {
+         "action": "question",
+         "resource": "*",
+         "effect": "allow"
+        },
+        {
+         "action": "shell",
+         "resource": "*",
+         "effect": "ask"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "do": "GET /api/agent/nobody?location[directory]=<root>/project",
+     "status": 404,
+     "got": {
+      "_tag": "AgentNotFoundError",
+      "agentID": "nobody",
+      "message": "Agent not found: nobody"
+     }
+    },
+    {
+     "do": "GET /api/provider/fake?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": {
+       "id": "fake",
+       "name": "Fake",
+       "activation": "enabled",
+       "package": "@opencode/ai/providers/openai-compatible",
+       "settings": {
+        "apiKey": "x",
+        "baseURL": "http://<host>/v1",
+        "provider": "fake"
+       }
+      }
+     }
+    },
+    {
+     "do": "GET /api/provider/nobody?location[directory]=<root>/project",
+     "status": 404,
+     "got": {
+      "_tag": "ProviderNotFoundError",
+      "providerID": "nobody",
+      "message": "Provider not found: nobody"
+     }
+    },
+    {
+     "do": "GET /api/integration/deepseek?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": {
+       "id": "deepseek",
+       "name": "DeepSeek",
+       "methods": [
+        {
+         "type": "key"
+        },
+        {
+         "type": "env",
+         "names": [
+          "DEEPSEEK_API_KEY"
+         ]
+        }
+       ],
+       "connections": []
+      }
+     }
+    },
+    {
+     "do": "GET /api/integration/nobody?location[directory]=<root>/project",
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationNotFoundError",
+      "integrationID": "nobody",
+      "message": "Integration not found: nobody"
+     }
+    }
+   ],
+   "events": {},
+   "model": []
+  }
+ ],
+ "database": {
+  "event_sequence": [
+   {
+    "aggregate_id": "sha#1",
+    "seq": 0,
+    "owner_id": null
+   }
+  ],
+  "kv": [
+   {
+    "key": "project.icon.discovery_version",
+    "value": "2",
+    "time_created": "<time>",
+    "time_updated": "<time>"
+   }
+  ],
+  "project": [
+   {
+    "id": "sha#1",
+    "worktree": "<root>/project",
+    "vcs": "git",
+    "name": null,
+    "icon_url": null,
+    "icon_url_override": null,
+    "icon_color": null,
+    "time_created": "<time>",
+    "time_updated": "<time>",
+    "time_initialized": null,
+    "time_active": "<time>",
+    "time_archived": null,
+    "sandboxes": [],
+    "commands": null
+   }
+  ],
+  "worktree": [
+   {
+    "project_id": "sha#1",
+    "directory": "<root>/project",
+    "strategy": null,
+    "time_created": "<time>"
+   }
+  ]
+ }
+}

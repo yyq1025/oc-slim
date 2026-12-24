@@ -1,0 +1,308 @@
+{
+ "steps": [
+  {
+   "step": "files",
+   "calls": [
+    {
+     "do": "note: agents",
+     "status": 0,
+     "got": [
+      "build",
+      "careful",
+      "compaction",
+      "explore",
+      "general",
+      "older",
+      "plan",
+      "summary",
+      "team/reader",
+      "title"
+     ]
+    },
+    {
+     "do": "note: team/reader",
+     "status": 0,
+     "got": {
+      "id": "team/reader",
+      "name": "team/reader",
+      "model": {
+       "id": "other",
+       "providerID": "fake",
+       "variant": "high"
+      },
+      "request": {
+       "settings": {},
+       "headers": {},
+       "body": {}
+      },
+      "system": "You read.",
+      "description": "Only reads",
+      "mode": "subagent",
+      "hidden": false,
+      "color": "#112233",
+      "permissions": [
+       {
+        "action": "*",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "read",
+        "resource": "*.env",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.*",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.example",
+        "effect": "allow"
+       },
+       {
+        "action": "shell",
+        "resource": "*",
+        "effect": "ask"
+       },
+       {
+        "action": "edit",
+        "resource": "<root>/home/x",
+        "effect": "deny"
+       }
+      ]
+     }
+    },
+    {
+     "do": "note: older",
+     "status": 0,
+     "got": {
+      "id": "older",
+      "name": "older",
+      "request": {
+       "settings": {},
+       "headers": {},
+       "body": {
+        "temperature": 0.2
+       }
+      },
+      "system": "Old one.",
+      "mode": "primary",
+      "hidden": false,
+      "steps": 4,
+      "permissions": [
+       {
+        "action": "*",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "read",
+        "resource": "*.env",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.*",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.example",
+        "effect": "allow"
+       },
+       {
+        "action": "shell",
+        "resource": "*",
+        "effect": "ask"
+       },
+       {
+        "action": "edit",
+        "resource": "*",
+        "effect": "deny"
+       },
+       {
+        "action": "webfetch",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "shell",
+        "resource": "*",
+        "effect": "ask"
+       },
+       {
+        "action": "shell",
+        "resource": "git status",
+        "effect": "allow"
+       },
+       {
+        "action": "subagent",
+        "resource": "*",
+        "effect": "deny"
+       }
+      ]
+     }
+    },
+    {
+     "do": "note: careful",
+     "status": 0,
+     "got": {
+      "id": "careful",
+      "name": "careful",
+      "request": {
+       "settings": {},
+       "headers": {},
+       "body": {}
+      },
+      "system": "Take care.",
+      "mode": "primary",
+      "hidden": false,
+      "permissions": [
+       {
+        "action": "*",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "read",
+        "resource": "*.env",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.*",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.example",
+        "effect": "allow"
+       },
+       {
+        "action": "shell",
+        "resource": "*",
+        "effect": "ask"
+       }
+      ]
+     }
+    },
+    {
+     "do": "note: build",
+     "status": 0,
+     "got": {
+      "id": "build",
+      "name": "Build",
+      "request": {
+       "settings": {},
+       "headers": {},
+       "body": {}
+      },
+      "system": "Build well.",
+      "description": "My build",
+      "mode": "primary",
+      "hidden": false,
+      "permissions": [
+       {
+        "action": "*",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "read",
+        "resource": "*.env",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.*",
+        "effect": "ask"
+       },
+       {
+        "action": "read",
+        "resource": "*.env.example",
+        "effect": "allow"
+       },
+       {
+        "action": "question",
+        "resource": "*",
+        "effect": "allow"
+       },
+       {
+        "action": "shell",
+        "resource": "*",
+        "effect": "ask"
+       }
+      ]
+     }
+    },
+    {
+     "do": "note: skills",
+     "status": 0,
+     "got": [
+      {
+       "id": "quiet",
+       "name": "Quiet",
+       "autoinvoke": false,
+       "path": "<root>/project/.opencode/skills/quiet/SKILL.md",
+       "content": "Hush.\n"
+      },
+      {
+       "id": "tidy",
+       "name": "Tidy",
+       "description": "Tidies",
+       "path": "<root>/project/.opencode/skills/tidy/SKILL.md",
+       "content": "Tidy up.\n"
+      }
+     ]
+    }
+   ],
+   "events": {},
+   "model": []
+  }
+ ],
+ "database": {
+  "event_sequence": [
+   {
+    "aggregate_id": "sha#1",
+    "seq": 0,
+    "owner_id": null
+   }
+  ],
+  "kv": [
+   {
+    "key": "project.icon.discovery_version",
+    "value": "2",
+    "time_created": "<time>",
+    "time_updated": "<time>"
+   }
+  ],
+  "project": [
+   {
+    "id": "sha#1",
+    "worktree": "<root>/project",
+    "vcs": "git",
+    "name": null,
+    "icon_url": null,
+    "icon_url_override": null,
+    "icon_color": null,
+    "time_created": "<time>",
+    "time_updated": "<time>",
+    "time_initialized": null,
+    "time_active": "<time>",
+    "time_archived": null,
+    "sandboxes": [],
+    "commands": null
+   }
+  ],
+  "worktree": [
+   {
+    "project_id": "sha#1",
+    "directory": "<root>/project",
+    "strategy": null,
+    "time_created": "<time>"
+   }
+  ]
+ }
+}

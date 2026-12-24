@@ -1,0 +1,85 @@
+# Conformance tests
+
+Checks that a server behaves like the TypeScript one of opencode 2.6.7, whatever language it is written in. The tests start the server as
+a separate process, answer its model requests with a fake model, and use only its HTTP API. They import no server code.
+
+## Compare with the recording
+
+```sh
+cargo build
+bun conformance/run.ts --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume" --prefix OC_SLIM
+bun conformance/run.ts --server "…" --prefix OC_SLIM --only "text reply,permission"
+```
+
+`--server` is the command that starts the server. `{port}` is replaced. `--prefix` names its environment variables
+(`<PREFIX>_CONFIG_DIR`, `_DB`, `_SERVER_PASSWORD`, `_DISABLE_MODELS_FETCH`). `--only` picks scenarios by name,
+`--no-database` skips the rows, `--record` writes the recording anew, `--keep` keeps the server's folder.
+
+Scenarios made with `bare(…)` (the file `00-skeleton.ts`) need no model, agents or commands: they only wait for
+`/api/info` and the event feed. A new server can start with those.
+
+The recording comes from a trimmed copy of the original server, which is not in this repository. Only to record anew, one needs
+it (`--server "bun /path/to/opencode/packages/server/script/serve.ts --port {port} --resume" --record`).
+
+Each scenario gets its own server, folder and git project, so a new server can be tested one feature at a time. For
+every step the recording in `golden/` holds four things:
+
+- `calls`: requests and replies
+- `events`: what `/api/event` sent, in order, for each session
+- `model`: what the model was asked
+- `database`: all rows at the end
+
+IDs, times, paths and ports are replaced (`ses#1`, `<time>`, `<root>`). IDs are numbered in order of appearance, so
+two places that name the same message still have to name the same message.
+
+`endpoints.txt` lists the 108 endpoints; a full run reports any that no scenario calls.
+
+## Random order
+
+```sh
+bun conformance/random.ts --server "…" --seeds 1-30
+bun conformance/random.ts --server "…" --seeds 101-115 --crash
+```
+
+Clicks at random in several sessions, sometimes at the same moment and sometimes with a crash in between, and then checks
+nine rules, such as "a withdrawn message never reaches the model". A seed repeats the choices, not the exact timing.
+
+## At the same moment
+
+```sh
+bun conformance/races.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+```
+
+Deletes sessions while they work and get messages, and kills the server at random moments. Afterwards nothing may be left
+over or open.
+
+## Not compared
+
+- The order of the fields in a JSON object.
+- "Read this list again" events (`provider.updated` and the like): their number depends on timing. Steps that need one ask for it.
+- How a reply is cut into pieces, and how often a tool reports progress.
+- The order of two tool calls that run at the same time.
+- The encoded screen of a terminal (`checkpoint`): only that there is one. Its text and cursor are compared.
+- Real accounts, real models, real web searches, and Windows or Linux.
+
+## Behaviour of the original that is recorded as it is
+
+- Withdrawing a message that was already delivered answers 204 as if it had worked; only the event `session.inbox.cancelled` tells.
+- A permission request that ends because its session was stopped or deleted is not announced.
+- A message that arrives while its session is being deleted starts a new turn, and the delete waits for that turn, for
+  ever if it asks for permission (`random.ts` answers it and counts it).
+- A rewind that is still running when its session is deleted leaves one event and one counter row behind (`random.ts` allows it).
+- `POST /api/session/:id/shell` with an ID that was used before runs the command a second time and only then answers 500.
+- `GET /api/location` for a path that is a file answers 500 (404 when there is nothing).
+
+## With the real opencode
+
+```sh
+bun conformance/takeover.ts    # takes the place of its server, reads its sessions, and gives them back
+bun conformance/launch.ts      # opens its interface, stops, starts again after a crash
+bun conformance/memory.ts run-10-same
+```
+
+These need opencode 2.6.7, and work in folders of their own.
+
+`bun conformance/install.ts` tests `install.sh` with a download from this computer.
