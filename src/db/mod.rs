@@ -154,6 +154,7 @@ fn prepare(connection: &mut Connection, identity: Identity, media: PathBuf) -> a
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
          PRAGMA cache_size = -64000; PRAGMA foreign_keys = ON;",
     )?;
+    connection.execute_batch(crate::session::live::TABLE)?;
     // SQLite itself ignores case only in English letters.
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     connection.create_scalar_function("lower_all", 1, flags, |context| {

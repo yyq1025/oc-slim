@@ -100,7 +100,7 @@ pub async fn context(State(app): super::State, Id(id): Id) -> Result<Json<Value>
 
 pub async fn message(State(app): super::State, Id(id): Id, Message(message): Message) -> Result<Json<Value>> {
     app.sessions.get(&id).await?;
-    let (_, message) = app.engine.db.read(move |db| message::one(db, &id, &message)).await?;
+    let message = app.engine.db.read(move |db| message::shown(db, &id, &message)).await?;
     Ok(Json(json!({"data": message})))
 }
 

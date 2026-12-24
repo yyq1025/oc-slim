@@ -8,7 +8,7 @@ use serde_with::skip_serializing_none;
 use super::inbox::{self, Delivery, Item};
 use super::instruction::{self, Entry, Hashes, State};
 use super::message::{Content, Native, Problem};
-use super::{AgentId, Boundary, Metadata, Model, Revert, Rules, Tokens, fork, get, transcript};
+use super::{AgentId, Boundary, Metadata, Model, Revert, Rules, Tokens, fork, get, live, transcript};
 use crate::db::Write;
 use crate::error::Result;
 use crate::event::Event;
@@ -402,6 +402,7 @@ impl Change {
 /// Announces `change` and stores what follows from it.
 pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: Change) -> Result<()> {
     let event = Event { location, ..change.event(id)? };
+    live::follow(write, &change)?;
     let Some(version) = change.version() else {
         write.announce(event);
         return Ok(());

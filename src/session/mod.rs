@@ -5,6 +5,7 @@ mod fork;
 pub mod inbox;
 pub mod instruction;
 pub mod list;
+pub mod live;
 pub mod message;
 pub mod plain;
 pub mod stats;

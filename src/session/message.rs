@@ -9,7 +9,7 @@ use serde_with::skip_serializing_none;
 use super::change::Trigger;
 use super::inbox::{Delivery, Item, Waiting};
 use super::instruction::{Hashes, State};
-use super::{Model, Tokens, plain, stored};
+use super::{Model, Tokens, live, plain, stored};
 use crate::attachment::{Attachment, Mention};
 use crate::error::{Error, Result};
 use crate::project::Location;
@@ -326,6 +326,13 @@ pub fn history(db: &Connection, session: &str) -> Result<Vec<(String, Message)>>
     current(db, session)?.into_iter().map(typed).collect()
 }
 
+/// One message the way clients see it.
+pub fn shown(db: &Connection, session: &str, id: &str) -> Result<Value> {
+    let (_, mut message) = one(db, session, id)?;
+    live::complete(db, &mut message)?;
+    Ok(message)
+}
+
 /// One message of the session, with its place in the history.
 pub fn one(db: &Connection, session: &str, id: &str) -> Result<(i64, Value)> {
     let found = select(db, "WHERE id = ?1 AND session_id = ?2", &[&id, &session])?.pop();
@@ -400,7 +407,9 @@ pub fn page(
     if backwards {
         rows.reverse();
     }
-    Ok(rows.into_iter().map(|(_, message)| message).collect())
+    let mut messages: Vec<_> = rows.into_iter().map(|(_, message)| message).collect();
+    messages.iter_mut().try_for_each(|message| live::complete(db, message))?;
+    Ok(messages)
 }
 
 /// Adds a line. Its place is that of the event `seq` that brought it.
