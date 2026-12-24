@@ -46,6 +46,8 @@ pub struct Paths {
     pub database: PathBuf,
     /// Tells clients where the server is.
     pub registration: PathBuf,
+    /// Tells this program where its server is. The same file, unless the server stands in for opencode.
+    pub entry: PathBuf,
     pub tmp: PathBuf,
 }
 
@@ -57,7 +59,8 @@ impl Paths {
             Identity::Opencode => variable(&format!("OPENCODE_{name}")),
         };
         let data = xdg.data_dir().join(app);
-        let state = xdg.state_dir().unwrap_or_else(|| xdg.home_dir().join(".local/state")).join(app);
+        let state = xdg.state_dir().unwrap_or_else(|| xdg.home_dir().join(".local/state"));
+        let registration = state.join(app).join("service.json");
         Ok(Self {
             home: xdg.home_dir().to_owned(),
             config: setting("CONFIG_DIR").map_or_else(|| xdg.config_dir().join(app), PathBuf::from),
@@ -65,7 +68,11 @@ impl Paths {
             database: data.join(setting("DB").unwrap_or_else(|| format!("{app}.db"))),
             data,
             own: xdg.data_dir().join(APP),
-            registration: state.join("service.json"),
+            entry: match identity {
+                Identity::Own => registration.clone(),
+                Identity::Opencode => state.join(APP).join("as-opencode.json"),
+            },
+            registration,
             tmp: env::temp_dir().join(app),
         })
     }

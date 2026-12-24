@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,7 @@ pub struct Info {
     pub password: Option<String>,
 }
 
-pub fn read(file: &Path) -> Option<Info> {
+fn read(file: &Path) -> Option<Info> {
     serde_json::from_slice(&fs::read(file).ok()?).ok()
 }
 
@@ -113,36 +113,54 @@ impl Drop for Registration {
     }
 }
 
-/// Ends the server that `file` names. Nothing happens while it still works on something, unless `force` is set.
-pub async fn take_over(file: &Path, client: &reqwest::Client, force: bool) -> Result<()> {
-    let Some(info) = read(file) else { return Ok(()) };
-    let ask = async |path: &str| {
-        let request = client.get(format!("{}{path}", info.url)).basic_auth("opencode", info.password.as_ref());
-        request.timeout(ANSWER).send().await?.error_for_status()?.json::<Value>().await
-    };
+async fn ask(info: &Info, client: &reqwest::Client, path: &str) -> reqwest::Result<Value> {
+    let request = client.get(format!("{}{path}", info.url)).basic_auth("opencode", info.password.as_ref());
+    request.timeout(ANSWER).send().await?.error_for_status()?.json().await
+}
+
+/// The server that `file` names, if it is still there. Its number may belong to any other program by now, so it has to
+/// answer for itself.
+pub async fn find(file: &Path, client: &reqwest::Client) -> Option<Info> {
+    let info = read(file)?;
+    let about = ask(&info, client, "/api/info").await.ok()?;
+    (about["pid"] == info.pid).then_some(info)
+}
+
+/// Asks a server to end, and waits until it has or `is_gone` says so.
+async fn end(info: &Info, is_gone: impl Fn() -> bool) -> Result<()> {
     let pid = Pid::from_raw(info.pid);
-    match ask("/api/info").await {
-        Ok(about) if about["pid"] == info.pid => {}
-        // The number may belong to any other program by now, so nothing is ended that does not answer for itself.
-        _ => {
-            tracing::warn!(pid = info.pid, "the registered server does not answer; it is left alone");
-            return Ok(());
-        }
-    }
-    if !force {
-        let active = ask("/api/session/active").await.context("cannot tell whether opencode is working")?;
-        let busy = active["data"].as_object().map_or(0, Map::len);
-        ensure!(busy == 0, "opencode is working on {busy} session(s). Wait, or use --force to interrupt them");
-    }
-    kill(pid, Signal::SIGTERM).context("cannot stop the server of opencode")?;
+    kill(pid, Signal::SIGTERM).context("cannot stop the server")?;
     let deadline = Instant::now() + END;
-    while kill(pid, None).is_ok() {
-        if Instant::now() > deadline {
-            bail!("the server of opencode (process {pid}) does not stop, so its database was not touched");
-        }
+    while !is_gone() && kill(pid, None).is_ok() {
+        ensure!(Instant::now() <= deadline, "the server (process {pid}) does not stop");
         sleep(Duration::from_millis(20)).await;
     }
     Ok(())
+}
+
+/// Ends our own server that `file` names. Tells whether there was one.
+pub async fn stop(file: &Path, client: &reqwest::Client) -> Result<bool> {
+    let Some(info) = find(file, client).await else { return Ok(false) };
+    // The entry goes last. An open interface may have started the server, and then its process stays in the list.
+    end(&info, || read(file).as_ref() != Some(&info)).await?;
+    Ok(true)
+}
+
+/// Ends the server that `file` names. Nothing happens while it still works on something, unless `force` is set.
+pub async fn take_over(file: &Path, client: &reqwest::Client, force: bool) -> Result<()> {
+    let Some(info) = find(file, client).await else {
+        if let Some(info) = read(file) {
+            tracing::warn!(pid = info.pid, "the registered server does not answer; it is left alone");
+        }
+        return Ok(());
+    };
+    if !force {
+        let active =
+            ask(&info, client, "/api/session/active").await.context("cannot tell whether opencode is working")?;
+        let busy = active["data"].as_object().map_or(0, Map::len);
+        ensure!(busy == 0, "opencode is working on {busy} session(s). Wait, or use --force to interrupt them");
+    }
+    end(&info, || false).await.context("opencode still runs, so its database was not touched")
 }
 
 #[cfg(test)]

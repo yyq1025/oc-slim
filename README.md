@@ -6,8 +6,28 @@ reference for how everything behaves.
 
 ## Run
 
+It has no interface of its own. Install [opencode](https://opencode.ai) 2.6.7 first; its terminal interface works with this
+server.
+
 ```bash
-cargo run -- --port 4096
+cargo install --path .
+oc-slim tui
+```
+
+This opens the interface in the current folder. As with `opencode`, `oc-slim tui ~/project` opens it in another
+one, `-c` goes on with the last session, and `/cd` changes the folder later. If the server is not running, it is started in the background. It
+stays when the interface is closed, so that work goes on.
+
+```bash
+oc-slim stop
+```
+
+What is cut off goes on with the next `oc-slim tui`. The log of the last start is `~/.local/state/oc-slim/service.log`.
+
+Without `tui` the server runs in the foreground, until Ctrl+C:
+
+```bash
+oc-slim --port 4096
 ```
 
 It prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
@@ -20,8 +40,6 @@ It prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user na
 | `OC_SLIM_LOG` | what to log, for example `debug` |
 | `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
 | `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
-
-`oc-slim tui` opens the terminal interface of an installed opencode on the running server.
 
 Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
 
@@ -38,28 +56,33 @@ Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.openc
 > Apple silicon, `bun conformance/memory.ts run-10-same` in `../opencode-slim`).
 
 ```bash
-oc-slim --as-opencode
+oc-slim tui --as-opencode
 ```
 
-After that, `opencode` works as always, only with this server behind it. It uses opencode's settings, accounts, sessions,
+From then on, plain `opencode` in any folder works as always, only with this server behind it: `oc-slim tui` is not needed again
+until the server stops, for example with the computer. It uses opencode's settings, accounts, sessions,
 port and password. It works with opencode 2.6.7 and with no other version.
 
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
   is of an older or newer opencode. opencode keeps running then.
-- To go back, stop it. An open interface, or the next `opencode`, starts opencode's own server again.
+- **Do not open the desktop app of opencode meanwhile.** It would find this server too, and needs much more than there is here.
+- To go back, `oc-slim stop`. An open interface, or the next `opencode`, starts opencode's own server again.
+- `oc-slim --as-opencode` does the same in the foreground, without an interface.
 - An opencode of another version puts its own server back as soon as it is opened.
 - Open terminals of opencode end when its server stops.
 - Plugins written in JavaScript do not run, and opencode's remote access is off.
 - Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
 - Only the terminal interface and `opencode run`, `session`, `models`, `mcp`, `service` and `stats` are tested.
-  Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work. The desktop app needs much more than there is here.
+  Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work.
 
 How it works: opencode's server writes its address, version and password to `~/.local/state/opencode/service.json`, and
-its clients look there. `service.rs` ends the server named in that file and puts its own entry in. If another server does
-the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-slim`, where only `oc-slim tui` looks.
+its clients look there. `service.rs` ends the server named in that file and puts its own entry in,
+and a second one in `~/.local/state/oc-slim`, by which `oc-slim stop` knows it. If another server does
+the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-slim`, where only `oc-slim` looks.
 `session/stored.rs` reads messages that older versions of opencode stored in other shapes, and never rewrites them.
 
-`bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own.
+`bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own, and
+`bun conformance/launch.ts` tests `tui` and `stop`.
 
 ## Compare with the reference
 
@@ -76,6 +99,7 @@ All 93 scenarios give the same result.
 | Place | What it does |
 |---|---|
 | `main.rs`, `paths.rs` | start and stop, folders |
+| `launch.rs` | `oc-slim tui` and `oc-slim stop` |
 | `service.rs` | tells clients where the server is, and takes the place of opencode |
 | `http/` | login, other web sites, one thin function per endpoint |
 | `input.rs` | reads bodies and queries into structs and says what does not fit and where |
