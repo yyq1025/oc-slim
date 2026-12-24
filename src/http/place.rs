@@ -48,6 +48,22 @@ pub async fn projects(State(app): super::State, Query(query): Query<Archived>) -
     Ok(Json(app.engine.projects.list(query.archived == Some(Flag::True)).await?))
 }
 
+/// Experiments that clients would take part in. There are none here.
+pub async fn flags(Here(location): Here) -> Json<Value> {
+    let names = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"];
+    at(&location, serde_json::Map::from_iter(names.map(|name| (name.to_owned(), false.into()))))
+}
+
+/// Other repositories that opencode can offer to the model. This server has no such thing.
+pub async fn references(Here(location): Here) -> Json<Value> {
+    at(&location, json!([]))
+}
+
+/// What a session works towards. Goals cannot be set here yet.
+pub async fn goal() -> Json<Value> {
+    Json(json!({"output": null}))
+}
+
 /// What the agents in this folder may not do without being allowed to.
 pub async fn requests(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
     app.config.entries(&location.directory).await?;

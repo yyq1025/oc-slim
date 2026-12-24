@@ -24,6 +24,7 @@ mod permission;
 mod project;
 mod run;
 mod script;
+mod service;
 mod session;
 mod shell;
 mod skill;
@@ -35,14 +36,15 @@ mod vcs;
 mod websearch;
 
 use std::env;
-use std::net::IpAddr;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
@@ -55,22 +57,54 @@ use crate::event::Bus;
 use crate::find::Finder;
 use crate::http::App;
 use crate::model::Models;
-use crate::paths::{Paths, setting};
+use crate::paths::{Identity, Paths, setting};
 use crate::project::Projects;
+use crate::service::Registration;
 use crate::session::Sessions;
 use crate::websearch::Search;
 
 /// How long requests may take to finish once the server is told to stop.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// Shown whenever the server works with the conversations of opencode.
+const WARNING: &str = "\
+Experimental: oc-slim now stands in for opencode, and reads and writes your real opencode sessions.
+No backup is made. To make one yourself:";
+
 /// A small agent server with the HTTP interface of opencode.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 struct Options {
-    #[arg(long, default_value = "127.0.0.1")]
-    hostname: IpAddr,
-    #[arg(long, default_value_t = 4096)]
-    port: u16,
+    #[command(subcommand)]
+    task: Option<Task>,
+    #[command(flatten)]
+    serve: Serve,
+}
+
+#[derive(Subcommand)]
+enum Task {
+    /// Open the terminal interface of the installed opencode on the running oc-slim.
+    Tui {
+        /// Passed on to opencode.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        rest: Vec<String>,
+    },
+}
+
+#[derive(Args)]
+struct Serve {
+    /// 127.0.0.1, or what is set for the server of opencode with --as-opencode.
+    #[arg(long)]
+    hostname: Option<String>,
+    /// 4096, or the port of opencode with --as-opencode.
+    #[arg(long)]
+    port: Option<u16>,
+    /// Experimental: take the place of the opencode server, with its settings, accounts and sessions.
+    #[arg(long)]
+    as_opencode: bool,
+    /// With --as-opencode: also if opencode is working on something.
+    #[arg(long, requires = "as_opencode")]
+    force: bool,
     /// Continue what the last exit cut off. Only for the one server that uses the database.
     #[arg(long)]
     resume: bool,
@@ -78,26 +112,42 @@ struct Options {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let options = Options::parse();
+    let Options { task, serve: options } = Options::parse();
+    if let Some(Task::Tui { rest }) = task {
+        return open_tui(&rest);
+    }
     let level = EnvFilter::try_from_env("OC_SLIM_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt().with_env_filter(level).with_writer(std::io::stderr).init();
-    let paths = Paths::from_env()?;
-    std::fs::create_dir_all(&paths.tmp)?;
-    let given = setting("SERVER_PASSWORD");
-    let password = given.clone().unwrap_or_else(|| BASE64_URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
-    let bus = Bus::default();
-    let db = Database::open(&paths.database, bus.clone()).await?;
-    let projects = Arc::new(Projects::new(db.clone()));
-    let listener = TcpListener::bind((options.hostname, options.port)).await.context("cannot listen")?;
-    let address = format!("http://{}", listener.local_addr()?);
-    let stop = CancellationToken::new();
-    let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
-    let sessions = Arc::new(Sessions::new(db.clone(), projects));
-    let accounts = Arc::new(Store::open(db.clone()).await?);
     // Fails only if there is one already. The SDK uses the same.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = || reqwest::Client::builder().user_agent(run::USER_AGENT);
+
+    let identity = if options.as_opencode { Identity::Opencode } else { Identity::Own };
+    let paths = Paths::from_env(identity)?;
+    let (mut hostname, mut port, mut given) = ("127.0.0.1".to_owned(), 4096, setting("SERVER_PASSWORD"));
+    if options.as_opencode {
+        let settings = service::Settings::read(&paths.config)?;
+        (hostname, port, given) = (settings.hostname, settings.port, settings.password);
+        // Before anything is ended, so that opencode keeps running if we cannot do its work.
+        db::check_opencode(&paths.database)?;
+        service::take_over(&paths.registration, &client().no_proxy().build()?, options.force).await?;
+        eprintln!("{WARNING}\n  sqlite3 '{}' \"VACUUM INTO 'opencode-backup.db'\"\n", paths.database.display());
+    }
+    let place = (options.hostname.unwrap_or(hostname), options.port.unwrap_or(port));
+    std::fs::create_dir_all(&paths.tmp)?;
+    let password = given.clone().unwrap_or_else(|| BASE64_URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
+    let listener = TcpListener::bind(place).await.context("cannot listen")?;
+    let address = format!("http://{}", listener.local_addr()?);
+    // Clients that find us from here on have to wait until we answer, but do not start a server of their own.
+    let registration = Registration::new(&paths.registration, identity.version(), &address, &password)?;
+    let bus = Bus::default();
+    let db = Database::open(&paths, identity, bus.clone()).await?;
+    let projects = Arc::new(Projects::new(db.clone()));
+    let stop = CancellationToken::new();
+    let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
+    let sessions = Arc::new(Sessions::new(db.clone(), projects));
+    let accounts = Arc::new(Store::open(db.clone()).await?);
     let search = Search::new(client().build()?, db.clone(), accounts.clone());
     let models = Arc::new(Models::new(&paths, db.clone(), bus.clone(), accounts, client().build()?));
     if setting("DISABLE_MODELS_FETCH").is_none() {
@@ -106,6 +156,7 @@ async fn main() -> Result<()> {
     let engine =
         run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), sessions.clone(), models, search)?;
     let app = App {
+        version: identity.version(),
         password,
         here: env::current_dir()?,
         tmp: paths.tmp.clone(),
@@ -120,24 +171,31 @@ async fn main() -> Result<()> {
         stop: stop.clone(),
     };
 
-    if options.resume {
+    // Nobody else uses the database of opencode now, and opencode itself continues its work at the start too.
+    if options.resume || options.as_opencode {
         engine.resume().await.context("cannot continue the last work")?;
     }
 
     println!("server listening on {address}");
-    if given.is_none() {
+    if given.is_none() && !options.as_opencode {
         println!("server password {}", app.password);
     }
     let mut terminate = signal(SignalKind::terminate())?;
     let farewell = tokio::spawn({
         let stop = stop.clone();
         async move {
+            let replaced = async {
+                registration.replaced().await;
+                tracing::warn!("another server has taken over");
+            };
             tokio::select! {
+                () = replaced, if options.as_opencode => {}
                 _ = terminate.recv() => {}
                 _ = tokio::signal::ctrl_c() => {}
             }
             stop.cancel();
             engine.close().await;
+            registration
         }
     });
     let serve =
@@ -150,9 +208,21 @@ async fn main() -> Result<()> {
         result = serve => result?,
         () = late => tracing::warn!("some requests did not finish in time"),
     }
-    if stop.is_cancelled() {
-        farewell.await?;
-    }
+    // The entry goes last. Until then, clients wait for us instead of starting another server.
+    let registration = if stop.is_cancelled() { Some(farewell.await?) } else { None };
     db.close().await;
+    drop(registration);
     Ok(())
+}
+
+/// Replaces this program with opencode's.
+fn open_tui(rest: &[String]) -> Result<()> {
+    let paths = Paths::from_env(Identity::Own)?;
+    let info = service::read(&paths.registration).context("oc-slim is not running. Start it first")?;
+    let mut opencode = Command::new("opencode");
+    opencode.args(["--server", &info.url]).args(rest);
+    if let Some(password) = info.password {
+        opencode.env("OPENCODE_PASSWORD", password);
+    }
+    Err(opencode.exec()).context("cannot start opencode")
 }

@@ -16,13 +16,18 @@ use crate::id;
 
 pub async fn info(State(app): super::State) -> Json<Value> {
     Json(json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": app.version,
         "pid": std::process::id(),
         "hostname": gethostname::gethostname().to_string_lossy(),
         "urls": [app.address],
         "paths": {"tmp": app.tmp},
         "capabilities": {"persistentPty": true},
     }))
+}
+
+/// How far opencode is with conversations of its first version. A server that uses its database starts only after that.
+pub async fn migration() -> Json<Value> {
+    Json(json!({"status": "completed"}))
 }
 
 /// Everything that happens from now on, or only the wanted `types`.

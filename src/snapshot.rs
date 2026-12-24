@@ -9,7 +9,7 @@ use std::process::{Output, Stdio};
 use anyhow::{Context, Result, bail, ensure};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha1::{Digest, Sha1};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -63,8 +63,9 @@ impl Snapshots {
     }
 
     pub fn store<'a>(&self, project: &str, repository: &'a Repository) -> Store<'a> {
-        let hash = Sha256::digest(repository.worktree.as_os_str().as_encoded_bytes());
-        let name: String = hash.iter().take(20).map(|byte| format!("{byte:02x}")).collect();
+        // The same name as in opencode, so that each can take back changes that the other has made.
+        let hash = Sha1::digest(repository.worktree.as_os_str().as_encoded_bytes());
+        let name: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
         Store { repository, git_dir: self.folder.join(project).join(name) }
     }
 

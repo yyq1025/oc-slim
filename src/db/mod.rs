@@ -1,20 +1,26 @@
 //! The SQLite database. One thread owns the connection, so changes happen strictly one after another.
 
+use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::ops::Deref;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, bail};
+use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::error::Result;
 use crate::event::{Bus, Durable, Event};
 use crate::id;
+use crate::paths::{Identity, OPENCODE, Paths};
 
 /// Raise this when `schema.sql` changes, and add the step from the old version to `prepare`.
 const VERSION: i64 = 1;
+
+/// The steps by which opencode has changed its database, up to the version we know. The tables in `schema.sql` are those
+/// that they lead to.
+const STEPS: &str = include_str!("opencode.txt");
 
 #[derive(Clone)]
 pub struct Database {
@@ -23,14 +29,20 @@ pub struct Database {
 }
 
 impl Database {
-    pub async fn open(path: &Path, bus: Bus) -> anyhow::Result<Self> {
+    pub async fn open(paths: &Paths, identity: Identity, bus: Bus) -> anyhow::Result<Self> {
+        let path = &paths.database;
+        if identity == Identity::Opencode {
+            check_opencode(path)?;
+        }
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
         // Conversations are private: only the user may read the file.
         OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
         let connection = tokio_rusqlite::Connection::open(path).await.with_context(|| format!("{}", path.display()))?;
-        connection.call(|connection| prepare(connection).map_err(crate::error::Error::Internal)).await?;
+        let media = paths.data.join("blobs");
+        let prepare = move |connection: &mut Connection| prepare(connection, identity, media);
+        connection.call(move |connection| prepare(connection).map_err(crate::error::Error::Internal)).await?;
         Ok(Self { connection, bus })
     }
 
@@ -109,7 +121,35 @@ impl Write<'_> {
     }
 }
 
-fn prepare(connection: &mut Connection) -> anyhow::Result<()> {
+/// Fails unless `path` is a database of opencode that looks exactly as we expect. Changes nothing.
+pub fn check_opencode(path: &Path) -> anyhow::Result<()> {
+    ensure!(path.exists(), "opencode has no database at {}. Start opencode {OPENCODE} once first", path.display());
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    ensure!(is_opencode(&connection)?, "{} is not a database of opencode", path.display());
+    let mut statement = connection.prepare("SELECT id FROM migration")?;
+    let done: HashSet<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let known: HashSet<_> = STEPS.lines().collect();
+    if let Some(step) = done.iter().find(|step| !known.contains(step.as_str())) {
+        bail!(
+            "a newer opencode has changed the database ({step}); this program knows only {OPENCODE}. Nothing was touched"
+        );
+    }
+    ensure!(
+        done.len() == known.len(),
+        "the database is from an older opencode. Start opencode {OPENCODE} once, so that it brings the database up to date"
+    );
+    Ok(())
+}
+
+fn is_opencode(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.table_exists(None, "migration")
+}
+
+fn prepare(connection: &mut Connection, identity: Identity, media: PathBuf) -> anyhow::Result<()> {
+    if identity == Identity::Own && is_opencode(connection)? {
+        bail!("this is the database of opencode. Use --as-opencode to work with it");
+    }
     connection.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
          PRAGMA cache_size = -64000; PRAGMA foreign_keys = ON;",
@@ -119,6 +159,14 @@ fn prepare(connection: &mut Connection) -> anyhow::Result<()> {
     connection.create_scalar_function("lower_all", 1, flags, |context| {
         Ok(context.get::<Option<String>>(0)?.map(|text| text.to_lowercase()))
     })?;
+    // Files that opencode stores outside of the database. Their names are checked by the caller.
+    connection.create_scalar_function("media_file", 1, FunctionFlags::SQLITE_UTF8, move |context| {
+        Ok(std::fs::read(media.join(context.get::<String>(0)?)).ok())
+    })?;
+    // opencode looks after the tables itself.
+    if identity == Identity::Opencode {
+        return Ok(());
+    }
     match connection.pragma_query_value(None, "user_version", |row| row.get(0))? {
         0 => {
             let transaction = connection.transaction()?;

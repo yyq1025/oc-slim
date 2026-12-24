@@ -9,7 +9,7 @@ use serde_with::skip_serializing_none;
 use super::change::Trigger;
 use super::inbox::{Delivery, Item, Waiting};
 use super::instruction::{Hashes, State};
-use super::{Model, Tokens, plain};
+use super::{Model, Tokens, plain, stored};
 use crate::attachment::{Attachment, Mention};
 use crate::error::{Error, Result};
 use crate::project::Location;
@@ -252,7 +252,10 @@ fn message(id: String, kind: String, mut data: Value, parts: Vec<Value>) -> Valu
     if let Some(fields) = data.as_object_mut() {
         fields.shift_insert(0, "id".to_owned(), id.into());
         if kind == "assistant" {
-            fields.insert("content".to_owned(), parts.into());
+            // Older answers keep their parts themselves.
+            let content = fields.entry("content").or_insert_with(|| json!([]));
+            let within = content.as_array_mut().map(std::mem::take).unwrap_or_default();
+            *content = parts.into_iter().chain(within).collect();
         }
         fields.insert("type".to_owned(), kind.into());
     }
@@ -273,7 +276,10 @@ fn select(db: &Connection, rest: &str, values: &[&dyn rusqlite::ToSql]) -> Resul
             "assistant" => parts.query_map([&id], |row| row.get(0))?.collect::<Result<_, _>>()?,
             _ => vec![],
         };
-        found.push((row.get(3)?, message(id, kind, row.get(2)?, content)));
+        let mut whole = message(id, kind.clone(), row.get(2)?, content);
+        stored::upgrade(&kind, &mut whole);
+        stored::restore(db, &mut whole)?;
+        found.push((row.get(3)?, whole));
     }
     Ok(found)
 }
@@ -409,7 +415,12 @@ pub fn add(db: &Connection, session: &str, id: &str, kind: &str, seq: i64, now: 
 
 /// The answer `id`, without its parts.
 pub fn assistant(db: &Connection, id: &str) -> Result<Option<Assistant>> {
-    first(db, "SELECT data FROM session_message WHERE id = ?1 AND type = 'assistant'", id)
+    let data: Option<Value> = first(db, "SELECT data FROM session_message WHERE id = ?1 AND type = 'assistant'", id)?;
+    let current = data.map(|mut data| {
+        stored::upgrade("assistant", &mut data);
+        serde_json::from_value(data)
+    });
+    Ok(current.transpose()?)
 }
 
 /// The newest answer of the session.
@@ -430,12 +441,15 @@ fn first<T: serde::de::DeserializeOwned>(db: &Connection, query: &str, key: &str
     Ok(data.map(serde_json::from_value).transpose()?)
 }
 
-/// Stores a changed answer. Its parts stay where they are.
+/// Stores a changed answer. Its parts stay where they are, also those that an older answer keeps itself.
 pub fn update_assistant(db: &Connection, id: &str, assistant: &Assistant, now: i64) -> Result<()> {
     let mut data = serde_json::to_value(assistant)?;
     data["content"] = json!([]);
-    db.prepare_cached("UPDATE session_message SET data = ?2, time_updated = ?3 WHERE id = ?1")?
-        .execute(params![id, data, now])?;
+    db.prepare_cached(
+        "UPDATE session_message SET data = json_set(?2, '$.content', json(COALESCE(data -> '$.content', '[]'))),
+         time_updated = ?3 WHERE id = ?1",
+    )?
+    .execute(params![id, data, now])?;
     Ok(())
 }
 
@@ -462,7 +476,11 @@ pub fn part(db: &Connection, message: &str, kind: &str, call: Option<&str>) -> R
         .query_map(params![message, kind, call], |row| Ok((row.get(0)?, row.get(1)?)))?
         .next()
         .transpose()?;
-    found.map(|(ordinal, data)| Ok((ordinal, serde_json::from_value(data)?))).transpose()
+    let current = found.map(|(ordinal, mut data)| {
+        stored::upgrade_part(&mut data);
+        Ok((ordinal, serde_json::from_value(data)?))
+    });
+    current.transpose()
 }
 
 pub fn update_part(db: &Connection, message: &str, ordinal: i64, part: &Part, now: i64) -> Result<()> {

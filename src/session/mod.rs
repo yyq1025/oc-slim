@@ -7,6 +7,7 @@ pub mod instruction;
 pub mod list;
 pub mod message;
 pub mod plain;
+pub mod stored;
 mod transcript;
 
 use std::path::Path;

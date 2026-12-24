@@ -21,7 +21,44 @@ It prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user na
 | `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
 | `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
 
+`oc-slim tui` opens the terminal interface of an installed opencode on the running server.
+
 Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
+
+## In the place of opencode
+
+> **Experimental.** `--as-opencode` stops the running opencode server and reads and writes your real opencode sessions.
+> No backup is made. If you want one, make it first:
+>
+> ```bash
+> sqlite3 ~/.local/share/opencode/opencode.db "VACUUM INTO '$HOME/opencode-backup.db'"
+> ```
+>
+> Why use it: with ten sessions answering at once it took 19 MB of memory, and opencode 2.6.7 took 189 MB (macOS on
+> Apple silicon, `bun conformance/memory.ts run-10-same` in `../opencode-slim`).
+
+```bash
+oc-slim --as-opencode
+```
+
+After that, `opencode` works as always, only with this server behind it. It uses opencode's settings, accounts, sessions,
+port and password. It works with opencode 2.6.7 and with no other version.
+
+- It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
+  is of an older or newer opencode. opencode keeps running then.
+- To go back, stop it. An open interface, or the next `opencode`, starts opencode's own server again.
+- An opencode of another version puts its own server back as soon as it is opened.
+- Open terminals of opencode end when its server stops.
+- Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
+- Only the terminal interface and `opencode run`, `session`, `models`, `mcp` and `service` are tested. `opencode stats`,
+  worktrees and pairing do not work. The desktop app needs much more than there is here.
+
+How it works: opencode's server writes its address, version and password to `~/.local/state/opencode/service.json`, and
+its clients look there. `service.rs` ends the server named in that file and puts its own entry in. If another server does
+the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-slim`, where only `oc-slim tui` looks.
+`session/stored.rs` reads messages that older versions of opencode stored in other shapes, and never rewrites them.
+
+`bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own.
 
 ## Compare with the reference
 
@@ -38,6 +75,7 @@ All 91 scenarios give the same result.
 | Place | What it does |
 |---|---|
 | `main.rs`, `paths.rs` | start and stop, folders |
+| `service.rs` | tells clients where the server is, and takes the place of opencode |
 | `http/` | login, other web sites, one thin function per endpoint |
 | `input.rs` | reads bodies and queries into structs and says what does not fit and where |
 | `config/` | finds, reads, watches and edits settings files |
@@ -75,7 +113,7 @@ never hear of something that is not stored.
 - Settings managed by a company (system folder, macOS profiles, Windows policies) are not read.
 - A session's folder given as a relative path is taken as is; opencode fails with status 500.
 - Event feeds are not compressed.
-- Pictures and other attachments stay in the message. opencode can keep them in files of their own.
+- Pictures and other attachments stay in the message. opencode can keep them in files of their own; those are read.
 - Providers that offer to sum up a conversation themselves are not asked to; the model always writes the summary.
 - A session that is being deleted refuses new messages. In opencode they start a new turn, which the deletion waits for.
 - Logins with a subscription or a browser are not there: ChatGPT, GitHub Copilot, xAI, GitLab, DigitalOcean, Google AI
@@ -83,7 +121,7 @@ never hear of something that is not stored.
 - Servers for models on this computer or in a company (Ollama, LM Studio, vLLM, LiteLLM and others) are not found by
   themselves. They can be written into the settings.
 - Models that the Rust SDK cannot reach are left out of the list.
-- Skills are not fetched from web addresses.
+- Skills are not fetched from web addresses, and there are no references to other repositories.
 - Tool servers: one connection for each folder instead of a shared one; no MCP Apps, Skills or Events.
 - Terminals: `get`, `read`, `shutdown` and `handoff` are missing. They end together with this server.
 - The picture that a tool returned goes to Chat Completions models without its name (version 0.1.1 of the SDK).

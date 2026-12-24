@@ -5,6 +5,7 @@ mod auth;
 mod config;
 mod conversation;
 mod etag;
+mod export;
 mod files;
 mod history;
 mod input;
@@ -21,7 +22,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::header::CACHE_CONTROL;
-use axum::http::{Extensions, HeaderMap, StatusCode, Version};
+use axum::http::{Extensions, HeaderMap, Method, StatusCode, Uri, Version};
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{delete, get, patch, post, put};
 use tokio_util::sync::CancellationToken;
@@ -36,6 +37,7 @@ use crate::run::Engine;
 use crate::session::Sessions;
 
 pub struct App {
+    pub version: &'static str,
     pub password: String,
     /// The folder a request means when it names none.
     pub here: PathBuf,
@@ -64,7 +66,10 @@ fn may_change(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) ->
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let not_found = || async { StatusCode::NOT_FOUND };
+    let not_found = async |method: Method, uri: Uri| {
+        tracing::debug!(%method, path = uri.path(), "a client asked for something that does not exist");
+        StatusCode::NOT_FOUND
+    };
     // Clients ask for these all the time, and they hardly ever change.
     let steady = Router::new()
         .route("/api/config", get(config::read))
@@ -81,6 +86,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/experimental/config", patch(config::update))
         .route("/api/info", get(server::info))
         .route("/api/event", get(server::events))
+        .route("/api/experimental/migration/v1", get(server::migration))
         .route("/api/session", get(session::list).post(session::create))
         .route("/api/session/active", get(conversation::active))
         .route("/api/session/{id}", get(session::read).patch(session::update).delete(session::delete))
@@ -98,6 +104,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/session/{id}/interrupt", post(conversation::interrupt))
         .route("/api/experimental/session/{id}/wait", post(conversation::wait))
         .route("/api/session/{id}/message", get(conversation::messages))
+        .route("/api/experimental/session/{id}/export", get(export::export))
         .route("/api/session/{id}/message/{item}", get(conversation::message))
         .route("/api/session/{id}/context", get(conversation::context))
         .route("/api/session/{id}/fork", post(history::fork))
@@ -142,6 +149,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/command", get(place::commands))
         .route("/api/websearch", post(account::search))
         .route("/api/websearch/provider", get(account::search_providers))
+        .route("/api/experimental/flag", get(place::flags))
+        .route("/api/reference", get(place::references))
+        .route("/api/rpc/opencode.goal/get", post(place::goal))
         .route("/api/plugin", get(place::plugins))
         .route("/api/plugin/check", post(place::check_plugins))
         .route("/api/plugin/update", post(place::update_plugins))

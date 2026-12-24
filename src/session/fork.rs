@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::to_value;
 
 use super::instruction::{Entry, Hashes, State};
-use super::{Boundary, get, transcript};
+use super::{Boundary, get, stored, transcript};
 use crate::error::Result;
 
 /// Stores the new session `line.session` with the messages of `parent` up to `boundary`. Whatever is still being
@@ -86,6 +86,7 @@ fn copy_messages(db: &Connection, line: &transcript::Line, parent: &str, last: i
          WHERE m.session_id = ?2 AND EXISTS (SELECT 1 FROM session_message WHERE id = ?3 || m.seq)",
         params![new, parent, id],
     )?;
+    keep_files(db, new)?;
     // A summary names the first message that it keeps, and that one has another ID now.
     db.execute(
         "UPDATE session_message SET data = json_set(data, '$.metadata.keepID', ?2 || (
@@ -93,6 +94,26 @@ fn copy_messages(db: &Connection, line: &transcript::Line, parent: &str, last: i
          WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.metadata.keepID' IS NOT NULL",
         params![new, id],
     )?;
+    Ok(())
+}
+
+/// Files outside of the messages belong to the session that they came with, and go away together with it. So a copy gets
+/// its own.
+fn keep_files(db: &Connection, session: &str) -> Result<()> {
+    for (table, key) in [("session_message", "id"), ("session_part", "message_id || ordinal")] {
+        let query = format!("SELECT {key}, data FROM {table} WHERE session_id = ?1 AND instr(data, '\"media:') > 0");
+        let mut statement = db.prepare(&query)?;
+        let rows: Vec<(String, serde_json::Value)> =
+            statement.query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
+        for (id, data) in rows {
+            // A part looks like an answer that consists only of it.
+            let mut whole = if table == "session_part" { serde_json::json!({"content": [data]}) } else { data };
+            stored::restore(db, &mut whole)?;
+            let data = if table == "session_part" { whole["content"][0].take() } else { whole };
+            let change = format!("UPDATE {table} SET data = ?3 WHERE session_id = ?1 AND {key} = ?2");
+            db.execute(&change, params![session, id, data])?;
+        }
+    }
     Ok(())
 }
 
