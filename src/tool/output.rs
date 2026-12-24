@@ -197,6 +197,14 @@ impl Limits {
         output
     }
 
+    /// Saves something the model cannot be shown.
+    pub async fn keep(&self, bytes: &[u8], ending: Option<&str>) -> std::io::Result<PathBuf> {
+        let ending = ending.map(|ending| format!(".{ending}")).unwrap_or_default();
+        let file = self.folder.join(format!("{}{ending}", id::ascending("tool")));
+        self.save(&file, bytes).await?;
+        Ok(file)
+    }
+
     async fn save(&self, file: &Path, bytes: &[u8]) -> std::io::Result<()> {
         tokio::fs::create_dir_all(&self.folder).await?;
         tokio::fs::write(file, bytes).await

@@ -15,6 +15,9 @@ use url::form_urlencoded;
 const USER: &str = "opencode";
 
 pub async fn password(State(app): super::State, request: Request, next: Next) -> Response {
+    if super::terminal::has_ticket(&request) {
+        return next.run(request).await;
+    }
     let wanted = format!("{USER}:{}", app.password);
     // Browsers cannot set headers for some requests, so the address may carry the login. It wins over the header.
     let query = request.uri().query().unwrap_or_default();

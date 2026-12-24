@@ -18,6 +18,8 @@ It prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user na
 | `OC_SLIM_CONFIG_DIR` | folder of the user's settings, by default `~/.config/oc-slim` |
 | `OC_SLIM_DB` | database file, by default `~/.local/share/oc-slim/oc-slim.db` |
 | `OC_SLIM_LOG` | what to log, for example `debug` |
+| `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
+| `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
 
 Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
 
@@ -27,15 +29,8 @@ Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.openc
 cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim --port {port} --resume"
 ```
 
-67 of the 79 scenarios give the same result: everything that belongs to a session, with files, search, commands in the
-foreground and background, subagents, attachments, skills, undoing changes, summaries, forks, moves, the user's own
-commands, and going on after a crash. The other 12 need what comes next:
-
-- what is around it: agents from files, the model catalog, accounts, MCP servers, plugins, git, web search, terminals
-- Code Mode
-
-Until then the model is offered the tools `webfetch`, `websearch` and `execute` as in opencode, but they answer that they
-are not available yet.
+82 of the 85 scenarios give the same result. The other three run scripts and need Code Mode, which comes next: until then
+the model is offered the tool `execute` as in opencode, but it answers that it is not available yet.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
 
@@ -55,8 +50,14 @@ are not available yet.
 | `attachment.rs`, `media.rs` | files that come along with a message; large pictures are made smaller |
 | `skill/`, `command.rs`, `markdown.rs` | skills and commands from the user's folders |
 | `job.rs`, `lock.rs` | what runs in the background; locks by name |
-| `model/`, `agent/` | models and agents from the settings |
-| `tool/` | one file for each tool; `Tool` is the trait, and `mod.rs` checks the input, the rules and the size of the output |
+| `model/` | the model catalog: `catalog.bin` is what models.dev offered when it was packed, `feed.rs` fetches newer ones, `package.rs` opens a provider with the SDK |
+| `account/` | API keys and logins, and which methods a provider has |
+| `agent/` | agents from the settings and from Markdown files |
+| `vcs.rs`, `find.rs` | what git knows about a folder; finds files by parts of their names |
+| `page.rs`, `websearch.rs` | web pages as Markdown; search services, and which one is used |
+| `mcp/` | tool servers: `server.rs` keeps one alive, `client.rs` talks to it, `login.rs` is OAuth, `socket.rs` takes tools that a client of ours offers |
+| `terminal/` | terminals beside a session: `daemon.rs` runs and asks `opencode-pty` |
+| `tool/` | one file for each tool; `Tool` is the trait, and `mod.rs` checks the input, the rules and the size of the output; `repair.rs` mends input that is nearly right |
 | `permission.rs`, `form.rs` | what the user is asked |
 | `shell/` | runs commands; `parse.rs` finds out what a script would do |
 | `snapshot.rs` | remembers the files before and after each step in a git folder of its own |
@@ -77,24 +78,35 @@ never hear of something that is not stored.
 - Pictures and other attachments stay in the message. opencode can keep them in files of their own.
 - Providers that offer to sum up a conversation themselves are not asked to; the model always writes the summary.
 - A session that is being deleted refuses new messages. In opencode they start a new turn, which the deletion waits for.
+- Logins with a subscription or a browser are not there: ChatGPT, GitHub Copilot, xAI, GitLab, DigitalOcean, Google AI
+  plan, Poe, Snowflake, Azure CLI, the OpenCode account. API keys work.
+- Servers for models on this computer or in a company (Ollama, LM Studio, vLLM, LiteLLM and others) are not found by
+  themselves. They can be written into the settings.
+- Models that the Rust SDK cannot reach are left out of the list.
+- Skills are not fetched from web addresses.
+- Tool servers: one connection for each folder instead of a shared one; no MCP Apps, Skills or Events.
+- Terminals: `get`, `read`, `shutdown` and `handoff` are missing. They end together with this server.
+- The picture that a tool returned goes to Chat Completions models without its name (version 0.1.1 of the SDK).
+- PDF files that need a password are sent as they are.
+
+## What comes along
+
+- `pty/`: `opencode-pty` 0.6.1 for macOS and Linux (arm64 and x64), as published on npm in `@opencode/pty-*`, only
+  compressed. MIT license, see `pty/LICENSE`. It is unpacked to `~/.local/share/oc-slim/bin` when the first terminal opens.
+- `src/model/catalog.bin`: the models of models.dev. To pack it again:
+  `CATALOG=<snapshot.txt of opencode> cargo test pack_catalog -- --ignored`
 
 ## Crates
 
 In use: `axum`, `tower-http` (compression), `tokio`, `serde`, `rusqlite` with `tokio-rusqlite`, `notify-debouncer-mini`,
 `jsonc-parser` (edits settings and keeps comments), `etcetera` (folders), `petname`, `thiserror`, `tracing`, `clap`,
 `opencode-ai` (models), `ignore`, `globset`, `grep-searcher` and `grep-regex` (parts of ripgrep), `similar` (patches),
-`strsim` (names that look alike), `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes
+`strsim` (names that look alike), `nucleo-matcher` (finds files), `htmd` (web pages), `rmcp` (tool servers and their
+logins), `flate2`, `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes
 pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
 
-Planned, to be checked again when the step comes:
+Planned for Code Mode: `psychoscript` (the engine opencode uses, in its own Rust version; it can save a waiting program
+and go on later).
 
-| Step | Crate |
-|---|---|
-| MCP servers, with login | `rmcp` |
-| Client MCP | the WebSocket support of `axum` |
-| terminals | the program `opencode-pty` 0.6.1, which comes along |
-| checking tool input | `schemars`, `jsonschema` |
-| Code Mode | `psychoscript` (the engine opencode uses, in its own Rust version; it can save a waiting program and go on later) |
-
-Written by hand, because nothing ready fits: the exact wording of input errors, the rules for other web sites together
+Written by hand, because nothing ready fits: the search services, the exact wording of input errors, the rules for other web sites together
 with the CORS headers, and the IDs that sort by time.

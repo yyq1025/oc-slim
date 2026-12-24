@@ -270,8 +270,36 @@ pub fn choose(wanted: Option<&str>) -> PathBuf {
     }
     let own = std::env::var_os("SHELL").map(PathBuf::from);
     let usual = if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/bash" };
-    let fits = |shell: &PathBuf| !matches!(name(shell), "fish" | "nu") && shell.exists();
+    let fits = |shell: &PathBuf| understands_scripts(shell) && shell.exists();
     own.filter(fits).or_else(|| Some(usual.into()).filter(fits)).unwrap_or_else(|| "/bin/sh".into())
+}
+
+fn understands_scripts(shell: &Path) -> bool {
+    !matches!(name(shell), "fish" | "nu")
+}
+
+/// A shell on this machine.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    path: String,
+    name: String,
+    /// Whether it can run the commands of the model.
+    acceptable: bool,
+}
+
+pub fn installed() -> Vec<Installed> {
+    let list = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let mut paths: Vec<_> = list.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')).collect();
+    if paths.is_empty() {
+        paths = vec!["/bin/bash", "/bin/zsh", "/bin/sh"];
+    }
+    let mut seen = std::collections::HashSet::new();
+    paths.retain(|path| seen.insert(*path));
+    let one = |path: &str| {
+        let name = name(Path::new(path)).to_lowercase();
+        Installed { path: path.to_owned(), acceptable: understands_scripts(Path::new(path)), name }
+    };
+    paths.into_iter().map(one).collect()
 }
 
 /// A piece of the output.

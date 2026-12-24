@@ -45,7 +45,7 @@ pub struct Settings {
     lsp: Option<Value>,
     media: Option<Value>,
     tool_output: Option<Value>,
-    mcp: Option<Value>,
+    pub mcp: Option<Value>,
     #[serde(deserialize_with = "fitting")]
     pub compaction: Option<Compaction>,
     #[serde(deserialize_with = "fitting_items")]
@@ -55,7 +55,7 @@ pub struct Settings {
     #[serde(deserialize_with = "fitting_items")]
     pub instructions: Option<Vec<String>>,
     references: Option<Value>,
-    websearch: Option<Value>,
+    pub websearch: Option<Value>,
     plugins: Option<Value>,
     worktree: Option<Value>,
     warming: Option<Value>,

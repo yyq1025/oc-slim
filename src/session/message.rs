@@ -49,7 +49,10 @@ impl Problem {
 impl From<crate::error::Error> for Problem {
     /// Something that is not the model's fault and that nobody expected.
     fn from(error: crate::error::Error) -> Self {
-        tracing::error!("{error:?}");
+        // A session that was just deleted has nothing more to tell.
+        if !matches!(error, crate::error::Error::SessionNotFound(_)) {
+            tracing::error!("{error:?}");
+        }
         Self::new("unknown", error.to_string())
     }
 }

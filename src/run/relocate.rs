@@ -38,6 +38,7 @@ impl Engine {
             record(write, &log.session, None, Change::Moved(place))
         };
         self.db.write(write).await?;
+        self.search.forget(session);
         self.poke(session, Start::Fresh);
 
         for child in self.sessions.children_in(session, &from).await? {

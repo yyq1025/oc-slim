@@ -5,25 +5,41 @@ use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use regex::{Captures, Regex};
+use rmcp::model::Prompt;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
 use crate::config::Entry;
 use crate::config::settings::{self, ModelChoice};
-use crate::markdown;
+use crate::{markdown, mcp};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     pub name: String,
     pub description: Option<String>,
-    /// Nothing for a command that is known but cannot be used yet.
-    pub template: Option<String>,
+    pub body: Body,
     pub agent: Option<String>,
     pub model: Option<ModelChoice>,
     /// Whether a session of its own works on it.
     pub subagent: Option<bool>,
-    /// Whether it may run shell commands to fill in their output.
-    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Body {
+    /// Comes with this server.
+    BuiltIn(String),
+    /// Written by the user. It may run shell commands to fill in their output.
+    Template(String),
+    /// A tool server has the text.
+    Prompt { server: String, prompt: Prompt },
+    /// Known, but cannot be used yet.
+    Later,
+}
+
+impl Command {
+    fn new(name: impl Into<String>, description: Option<String>, body: Body) -> Self {
+        Self { name: name.into(), description, body, agent: None, model: None, subagent: None }
+    }
 }
 
 /// The settings at the top of the file of a command.
@@ -38,25 +54,25 @@ struct Head {
 }
 
 /// All commands that count in a folder. Of two with the same name the later one wins.
-pub fn all(entries: &[Entry], project: &Path) -> IndexMap<String, Command> {
-    let own = |name: &str, description: &str, template: Option<&str>| Command {
-        name: name.to_owned(),
-        description: Some(description.to_owned()),
-        template: template.map(|template| template.replace("${path}", &project.to_string_lossy())),
-        agent: None,
-        model: None,
-        subagent: None,
-        trusted: false,
+pub fn all(entries: &[Entry], project: &Path, prompts: Vec<(String, Prompt)>) -> IndexMap<String, Command> {
+    let own = |name: &str, description: &str, template: &str| {
+        let template = template.replace("${path}", &project.to_string_lossy());
+        Command::new(name, Some(description.to_owned()), Body::BuiltIn(template))
     };
-    let built_in = [
-        own("init", "guided AGENTS.md setup", Some(include_str!("agent/prompt/initialize.txt"))),
+    let mut built_in = vec![
+        own("init", "guided AGENTS.md setup", include_str!("agent/prompt/initialize.txt")),
         own(
             "review",
             "review changes [commit|branch|pr], defaults to uncommitted",
-            Some(include_str!("agent/prompt/review.txt")),
+            include_str!("agent/prompt/review.txt"),
         ),
-        own("goal", "keep working until an objective is met [pause|resume|clear]", None),
     ];
+    built_in.extend(prompts.into_iter().map(|(server, prompt)| {
+        let name = format!("{}:{}", mcp::clean(&server), mcp::clean(&prompt.name));
+        Command::new(name, prompt.description.clone(), Body::Prompt { server, prompt })
+    }));
+    let goal = "keep working until an objective is met [pause|resume|clear]";
+    built_in.push(Command::new("goal", Some(goal.to_owned()), Body::Later));
     let configured = entries.iter().flat_map(|entry| match entry {
         Entry::Document { info, .. } => {
             let commands = info.commands.iter().flatten();
@@ -71,11 +87,10 @@ fn from_settings(name: &str, command: settings::Command) -> Command {
     Command {
         name: name.to_owned(),
         description: command.description,
-        template: Some(command.template),
+        body: Body::Template(command.template),
         agent: command.agent,
         model: command.model,
         subagent: command.subagent.or(command.subtask),
-        trusted: true,
     }
 }
 
@@ -105,13 +120,11 @@ fn from_file(file: &Path, name: String) -> Option<Command> {
     let model = head.model.map(|model| ModelChoice { variant: model.variant.or(head.variant), ..model });
     let subagent = head.subagent.or(head.subtask);
     let (description, agent) = (head.description, head.agent);
-    Some(Command { name, description, template: Some(text.trim().to_owned()), agent, model, subagent, trusted: true })
+    Some(Command { name, description, body: Body::Template(text.trim().to_owned()), agent, model, subagent })
 }
 
-/// Puts what the user wrote behind the name into the template. `$ARGUMENTS` is all of it, `$1` the first word, and the
-/// highest number takes the rest. A template without any of them gets it at the end.
-pub fn fill(template: &str, input: &str) -> String {
-    static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$(?:ARGUMENTS|([1-9]\d*))").unwrap());
+/// What the user wrote behind the name, word by word. Quotes keep words together.
+pub fn words(input: &str) -> Vec<String> {
     static WORD: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)(?:\[Image\s+\d+\]|"[^"]*"|'[^']*'|[^\s"']+)"#).unwrap());
     let quotes = ['"', '\''];
@@ -120,7 +133,14 @@ pub fn fill(template: &str, input: &str) -> String {
         let word = word.strip_prefix(quotes).unwrap_or(word);
         word.strip_suffix(quotes).unwrap_or(word).to_owned()
     };
-    let words: Vec<_> = WORD.find_iter(input).map(bare).collect();
+    WORD.find_iter(input).map(bare).collect()
+}
+
+/// Puts what the user wrote behind the name into the template. `$ARGUMENTS` is all of it, `$1` the first word, and the
+/// highest number takes the rest. A template without any of them gets it at the end.
+pub fn fill(template: &str, input: &str) -> String {
+    static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$(?:ARGUMENTS|([1-9]\d*))").unwrap());
+    let words = words(input);
     let number = |found: &Captures| found.get(1).map(|digits| digits.as_str().parse().unwrap_or(usize::MAX));
     let last = PLACE.captures_iter(template).filter_map(|found| number(&found)).max();
     let value = |found: &Captures| match number(found) {

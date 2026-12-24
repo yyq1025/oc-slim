@@ -419,20 +419,20 @@ fn start_tool<'a>(
     if provider_executed == Some(true) {
         return;
     }
-    let refusal = if last {
-        Some("Tools are disabled on the last step.".to_owned())
-    } else if !tools.iter().any(|tool| tool.name == name) {
-        Some(format!(
-            "No tool named \"{name}\" is currently available. Please use a tool from the available tool list."
-        ))
-    } else {
-        None
+    let refuse = |text: String| {
+        let id = id.clone();
+        work.push(Box::pin(async move { (id, Err(Failure::new(text))) }));
     };
-    if let Some(text) = refusal {
-        return work.push(Box::pin(async move { (id, Err(Failure::new(text))) }));
+    if last {
+        return refuse("Tools are disabled on the last step.".to_owned());
     }
+    let Some(found) = turn.engine.tools.find(turn, tools, &name) else {
+        return refuse(format!(
+            "No tool named \"{name}\" is currently available. Please use a tool from the available tool list."
+        ));
+    };
     let call = Call::new(turn, message.to_owned(), id.clone(), stop.clone());
-    work.push(Box::pin(async move { (id, turn.engine.tools.run(&name, &call, input).await) }));
+    work.push(Box::pin(async move { (id, turn.engine.tools.run(found, &call, input).await) }));
 }
 
 impl Answer<'_> {

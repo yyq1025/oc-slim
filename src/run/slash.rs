@@ -5,12 +5,13 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
+use rmcp::model::{ContentBlock, Prompt, PromptArgument, ResourceContents};
 use tokio::process::Command as Process;
 
 use super::send::Extras;
 use super::{Engine, Log, shell_of};
 use crate::agent;
-use crate::command::{self, Command};
+use crate::command::{self, Body, Command};
 use crate::config::Entry;
 use crate::config::settings::Mode;
 use crate::error::{Error, Result};
@@ -35,7 +36,7 @@ impl Engine {
         let here = &log.location.directory;
         let entries = self.config.entries(here).await?;
         let project = self.projects.resolve(here).await?;
-        let commands = command::all(&entries, &project.directory);
+        let commands = command::all(&entries, &project.directory, self.servers.at(&log.location).await?.prompts());
         let command = commands.get(name).ok_or_else(|| Error::CommandNotFound(name.to_owned()))?;
         let run = self.start_slash(&log, &entries, command, text, extras, delivery);
         run.await.map_err(|error| match error {
@@ -54,20 +55,23 @@ impl Engine {
         extras: Extras,
         delivery: Delivery,
     ) -> Result<()> {
-        let Some(template) = &command.template else {
-            let message = format!("The command /{} is not available yet.", command.name);
-            return Err(Error::Command { name: command.name.clone(), message });
+        let refuse = |message: String| Error::Command { name: command.name.clone(), message };
+        let plain = match &command.body {
+            Body::Template(_) => None,
+            // These only know `$ARGUMENTS`, and hash marks and dollars stay what they are.
+            Body::BuiltIn(template) if template.contains("$ARGUMENTS") => {
+                Some(template.replace("$ARGUMENTS", text.trim()))
+            }
+            Body::BuiltIn(template) => Some(format!("{template}\n\n{}", text.trim()).trim().to_owned()),
+            Body::Prompt { server, prompt } => Some(self.fetch_prompt(log, command, server, prompt, text).await?),
+            Body::Later => return Err(refuse(format!("The command /{} is not available yet.", command.name))),
         };
-        if !command.trusted {
-            // Those that come with the server only know `$ARGUMENTS`, and hash marks and dollars stay what they are.
-            let text = match template.contains("$ARGUMENTS") {
-                true => template.replace("$ARGUMENTS", text.trim()),
-                false => format!("{template}\n\n{}", text.trim()).trim().to_owned(),
-            };
+        if let Some(text) = plain {
             let message = self.compose(log, text, None, extras).await?;
             self.enqueue(log.clone(), id::ascending("msg"), message, delivery, true).await?;
             return Ok(());
         }
+        let Body::Template(template) = &command.body else { return Ok(()) };
         let agents = agent::all(entries, &self.paths.home);
         let agent = command.agent.as_ref().and_then(|id| agents.get(id));
         let own = command.model.as_ref().map(|model| Model {
@@ -105,6 +109,44 @@ impl Engine {
         let message = self.compose(log, text, None, extras).await?;
         self.enqueue(log.clone(), id::ascending("msg"), message, delivery, true).await?;
         Ok(())
+    }
+
+    /// Asks a tool server for the text of a prompt.
+    async fn fetch_prompt(
+        &self,
+        log: &Log,
+        command: &Command,
+        server: &str,
+        prompt: &Prompt,
+        text: &str,
+    ) -> Result<String> {
+        let refuse = |message: String| Error::Command { name: command.name.clone(), message };
+        let wanted = prompt.arguments.as_deref().unwrap_or_default();
+        let words = command::words(text);
+        let is_required = |argument: &PromptArgument| argument.required == Some(true);
+        let missing = wanted.iter().skip(words.len()).filter(|argument| is_required(argument));
+        let missing: Vec<_> = missing.map(|argument| argument.name.as_str()).collect();
+        if !missing.is_empty() {
+            let usage = wanted.iter().map(|argument| match is_required(argument) {
+                true => format!("<{}>", argument.name),
+                false => format!("[{}]", argument.name),
+            });
+            let (name, usage) = (&command.name, usage.collect::<Vec<_>>().join(" "));
+            return Err(refuse(format!("/{name} needs {}. Usage: /{name} {usage}", missing.join(", "))));
+        }
+        let given = wanted.iter().zip(words).map(|(argument, word)| (argument.name.clone(), word.into())).collect();
+        let place = self.servers.at(&log.location).await?;
+        let result = place.prompt(server, &prompt.name, given).await;
+        let result = result.map_err(|error| refuse(format!("MCP prompt {server}:{} failed: {error}", prompt.name)))?;
+        let texts = result.messages.into_iter().map(|message| match message.content {
+            ContentBlock::Text(text) => text.text,
+            ContentBlock::Resource(embedded) => match embedded.resource {
+                ResourceContents::TextResourceContents { text, .. } => text,
+                _ => String::new(),
+            },
+            _ => String::new(),
+        });
+        Ok(texts.collect::<Vec<_>>().join("\n").trim().to_owned())
     }
 
     /// Runs the shell commands in a text and puts their output in their place.

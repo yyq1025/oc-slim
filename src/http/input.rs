@@ -10,9 +10,10 @@ use serde_json::{Value, json};
 
 use super::App;
 use crate::error::Error;
+use crate::form::EVERYBODY;
 use crate::input::{Mismatch, read, read_query};
 use crate::project::Location;
-use crate::session::{MessageId, SessionId};
+use crate::session::{MessageId, SessionId, starting_with};
 use std::sync::Arc;
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -43,6 +44,48 @@ impl<S: Send + Sync> FromRequestParts<S> for Id {
     }
 }
 
+/// The ID of a terminal in the path.
+pub struct Terminal(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Terminal {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Params {
+            #[serde(rename = "ptyID", deserialize_with = "pty")]
+            id: String,
+        }
+        fn pty<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+            starting_with("pty", input)
+        }
+        let id = parameter(parts, state, "item").await?;
+        let params: Params = read(json!({"ptyID": id})).map_err(|problem| Error::Input { problem, kind: "Params" })?;
+        Ok(Self(params.id))
+    }
+}
+
+/// Whom a form is for.
+pub struct Owner {
+    pub id: String,
+    /// Tool servers ask for a folder, not for a session.
+    pub folder: Option<Location>,
+}
+
+impl FromRequestParts<Arc<App>> for Owner {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Error> {
+        if parameter(parts, app, "id").await? == EVERYBODY {
+            let Here(folder) = Here::from_request_parts(parts, app).await?;
+            return Ok(Self { id: EVERYBODY.to_owned(), folder: Some(folder) });
+        }
+        let Id(id) = Id::from_request_parts(parts, app).await?;
+        app.sessions.get(&id).await?;
+        Ok(Self { id, folder: None })
+    }
+}
+
 /// The ID of a message in the path.
 pub struct Message(pub String);
 
@@ -70,6 +113,21 @@ impl<S: Send + Sync> FromRequestParts<S> for Item {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Error> {
         Ok(Self(parameter(parts, state, "item").await?))
+    }
+}
+
+/// A login that was started, by the integration and the ID in the path.
+pub struct Attempt {
+    pub integration: String,
+    pub id: String,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Attempt {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Error> {
+        let integration = parameter(parts, state, "item").await?;
+        Ok(Self { integration, id: parameter(parts, state, "attempt").await? })
     }
 }
 

@@ -15,12 +15,12 @@ use super::input::{self, Flag, Here, Item, Query};
 use crate::agent::{self, Agent};
 use crate::command::{self, Command};
 use crate::error::{Error, Result};
-use crate::model::Catalog;
 use crate::permission::ChangeSaved;
 use crate::project::Location;
 use crate::run::Wanted;
 use crate::session::{Metadata, SessionId};
 use crate::shell;
+use crate::skill::{self, Skill};
 
 /// The answers name the folder they are about.
 pub fn at(location: &Location, data: impl Into<Value>) -> Json<Value> {
@@ -70,20 +70,10 @@ pub async fn agent(State(app): super::State, Here(location): Here, Item(id): Ite
     Ok(at(&location, found.ok_or(Error::AgentNotFound(id))?.shown()))
 }
 
-pub async fn providers(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
-    let entries = app.config.entries(&location.directory).await?;
-    Ok(at(&location, Catalog::new(&entries).providers()))
-}
-
-pub async fn provider(State(app): super::State, Here(location): Here, Item(id): Item) -> Result<Json<Value>> {
-    let entries = app.config.entries(&location.directory).await?;
-    let found = Catalog::new(&entries).providers().into_iter().find(|provider| provider["id"] == id.as_str());
-    Ok(at(&location, found.ok_or(Error::ProviderNotFound(id))?))
-}
-
 pub async fn commands(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
     let entries = app.config.entries(&location.directory).await?;
     let project = app.engine.projects.resolve(&location.directory).await?;
+    let prompts = app.engine.servers.at(&location).await?.prompts();
     let shown = |command: Command| {
         let mut shown = json!({"name": command.name});
         if let Some(description) = command.description {
@@ -91,13 +81,50 @@ pub async fn commands(State(app): super::State, Here(location): Here) -> Result<
         }
         shown
     };
-    Ok(at(&location, command::all(&entries, &project.directory).into_values().map(shown).collect::<Vec<_>>()))
+    Ok(at(&location, command::all(&entries, &project.directory, prompts).into_values().map(shown).collect::<Vec<_>>()))
 }
 
-/// There are no integrations yet.
-pub async fn integrations(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
-    app.config.entries(&location.directory).await?;
-    Ok(at(&location, Vec::<Value>::new()))
+pub async fn skills(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
+    let entries = app.config.entries(&location.directory).await?;
+    let skills = skill::all(&entries, &app.engine.paths, Path::new(&location.directory));
+    Ok(at(&location, skills.values().map(Skill::shown).collect::<Vec<_>>()))
+}
+
+/// This server has no plugins. Clients ask all the same.
+pub async fn plugins(Here(location): Here) -> Json<Value> {
+    at(&location, json!([]))
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct CheckPlugins {
+    target: Option<String>,
+}
+
+pub async fn check_plugins(Here(location): Here, input::Json(check): input::Json<CheckPlugins>) -> Result<Json<Value>> {
+    match check.target {
+        Some(target) => Err(Error::Invalid {
+            message: format!("Plugin package is not in the current server inventory: {target}"),
+            kind: None,
+            field: Some("target"),
+        }),
+        None => Ok(at(&location, json!([]))),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct UpdatePlugins {
+    targets: Vec<String>,
+}
+
+pub async fn update_plugins(input::Json(update): input::Json<UpdatePlugins>) -> Result<StatusCode> {
+    if update.targets.is_empty() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let targets = update.targets.join(", ");
+    let message = format!("Plugin packages are not in the current server inventory: {targets}");
+    Err(Error::Invalid { message, kind: None, field: Some("targets") })
 }
 
 pub async fn forms(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {

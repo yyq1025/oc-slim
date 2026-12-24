@@ -1,5 +1,7 @@
 //! The agents: what each may do and what the model is told about its role.
 
+mod file;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,6 +24,7 @@ pub struct Agent {
     pub description: Option<String>,
     pub mode: Mode,
     pub hidden: bool,
+    pub color: Option<String>,
     /// Replaces the usual start of the system prompt.
     pub system: Option<String>,
     /// What the model is told when this agent takes over, and when another one does.
@@ -41,12 +44,13 @@ impl Agent {
         struct Shown<'a> {
             id: &'a str,
             name: &'a str,
-            request: &'a Request,
+            request: Value,
             system: Option<&'a str>,
             instructions: Option<Value>,
             description: Option<&'a str>,
             mode: Mode,
             hidden: bool,
+            color: Option<&'a str>,
             model: Option<&'a Model>,
             steps: Option<u32>,
             permissions: &'a [Rule],
@@ -54,7 +58,11 @@ impl Agent {
         let shown = Shown {
             id: &self.id,
             name: &self.name,
-            request: &self.request,
+            request: serde_json::json!({
+                "settings": {},
+                "headers": self.request.headers.clone().unwrap_or_default(),
+                "body": self.request.body.clone().unwrap_or_default(),
+            }),
             system: self.system.as_deref(),
             instructions: self
                 .notice
@@ -63,6 +71,7 @@ impl Agent {
             description: self.description.as_deref(),
             mode: self.mode,
             hidden: self.hidden,
+            color: self.color.as_deref(),
             model: self.model.as_ref(),
             steps: self.steps,
             permissions: &self.permissions,
@@ -120,6 +129,7 @@ pub fn all(entries: &[Entry], home: &Path) -> IndexMap<String, Agent> {
         description: description.map(str::to_owned),
         mode,
         hidden: false,
+        color: None,
         system: system.map(|system| system.trim_end().to_owned()),
         notice: None,
         model: None,
@@ -197,14 +207,23 @@ pub fn all(entries: &[Entry], home: &Path) -> IndexMap<String, Agent> {
         })
     };
     let general: Vec<Rule> = documents().flat_map(|info| info.permissions.iter().flatten().cloned()).collect();
+    let changes: Vec<(String, settings::Agent)> = entries
+        .iter()
+        .flat_map(|entry| match entry {
+            Entry::Document { info, .. } => {
+                info.agents.iter().flatten().map(|(id, agent)| (id.clone(), agent.clone())).collect()
+            }
+            Entry::Directory { path } => file::all(path),
+        })
+        .collect();
     let own = |agent: &settings::Agent| agent.permissions.clone().unwrap_or_default();
-    for (id, _) in documents().flat_map(|info| info.agents.iter().flatten()) {
-        agents.entry(id.clone()).or_insert_with(|| make(id, id, Mode::All, None, None, vec![]));
+    for (id, _) in &changes {
+        agents.entry(id.clone()).or_insert_with(|| make(id, id, Mode::Primary, None, None, vec![]));
     }
     for agent in agents.values_mut() {
         agent.permissions = agent.permissions.iter().chain(&general).cloned().map(|rule| at_home(rule, home)).collect();
     }
-    for (id, change) in documents().flat_map(|info| info.agents.iter().flatten()) {
+    for (id, change) in &changes {
         if change.disabled == Some(true) {
             agents.shift_remove(id);
             continue;
@@ -217,6 +236,7 @@ pub fn all(entries: &[Entry], home: &Path) -> IndexMap<String, Agent> {
         agent.system = change.system.clone().or(agent.system.take());
         agent.description = change.description.clone().or(agent.description.take());
         agent.mode = change.mode.unwrap_or(agent.mode);
+        agent.color = change.color.clone().or(agent.color.take());
         agent.hidden = change.hidden.unwrap_or(agent.hidden);
         agent.steps = change.steps.map(u32::from).or(agent.steps);
         if let Some(request) = &change.request {

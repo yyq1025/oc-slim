@@ -1,5 +1,6 @@
 //! The HTTP interface. Paths, bodies and errors are those of opencode.
 
+mod account;
 mod auth;
 mod config;
 mod conversation;
@@ -7,10 +8,13 @@ mod etag;
 mod files;
 mod history;
 mod input;
+mod mcp;
 mod place;
 mod server;
 mod session;
 mod sites;
+mod terminal;
+mod vcs;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,8 +28,10 @@ use tokio_util::sync::CancellationToken;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate, SizeAbove};
 
+use self::terminal::Tickets;
 use crate::config::Config;
 use crate::event::Bus;
+use crate::find::Finder;
 use crate::run::Engine;
 use crate::session::Sessions;
 
@@ -39,6 +45,9 @@ pub struct App {
     pub config: Arc<Config>,
     pub sessions: Arc<Sessions>,
     pub engine: Arc<Engine>,
+    pub finder: Finder,
+    pub tickets: Tickets,
+    pub branches: Arc<crate::vcs::Watch>,
     /// Ends the open event feeds when the server stops.
     pub stop: CancellationToken,
 }
@@ -56,9 +65,19 @@ fn may_change(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) ->
 
 pub fn router(app: Arc<App>) -> Router {
     let not_found = || async { StatusCode::NOT_FOUND };
-    let settings = Router::new().route("/api/config", get(config::read)).layer(from_fn(etag::unchanged));
+    // Clients ask for these all the time, and they hardly ever change.
+    let steady = Router::new()
+        .route("/api/config", get(config::read))
+        .route("/api/config/shell", get(config::shells))
+        .route("/api/model", get(account::models))
+        .route("/api/provider", get(account::providers))
+        .route("/api/agent", get(place::agents))
+        .route("/api/skill", get(place::skills))
+        .route("/api/project", get(place::projects))
+        .route("/api/location", get(place::here))
+        .layer(from_fn(etag::unchanged));
     Router::new()
-        .merge(settings)
+        .merge(steady)
         .route("/api/experimental/config", patch(config::update))
         .route("/api/info", get(server::info))
         .route("/api/event", get(server::events))
@@ -102,21 +121,55 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/session/{id}/form", get(conversation::forms).post(conversation::create_form))
         .route("/api/session/{id}/form/{item}", get(conversation::form).delete(conversation::dismiss_form))
         .route("/api/session/{id}/form/{item}/reply", post(conversation::answer_form))
-        .route("/api/location", get(place::here))
-        .route("/api/project", get(place::projects))
         .route("/api/fs/list", get(files::list))
+        .route("/api/fs/find", get(vcs::find))
+        .route("/api/vcs", get(vcs::info))
+        .route("/api/vcs/base", get(vcs::base))
+        .route("/api/vcs/status", get(vcs::status))
+        .route("/api/vcs/branch", get(vcs::branches))
+        .route("/api/vcs/diff", get(vcs::diff))
         .route(files::READ, get(files::read))
         .route(&format!("{}{{*path}}", files::READ), get(files::read))
         .route("/api/permission/request", get(place::requests))
         .route("/api/form", get(place::forms))
         .route("/api/permission/saved", get(place::saved))
         .route("/api/permission/saved/{item}", patch(place::change_saved).delete(place::remove_saved))
-        .route("/api/agent", get(place::agents))
         .route("/api/agent/{item}", get(place::agent))
-        .route("/api/provider", get(place::providers))
-        .route("/api/provider/{item}", get(place::provider))
+        .route("/api/model/default", get(account::usual_model))
+        .route("/api/provider/{item}", get(account::provider))
+        .route("/api/credential/{item}", patch(account::rename).delete(account::remove))
+        .route("/api/credential/{item}/activate", post(account::activate))
         .route("/api/command", get(place::commands))
-        .route("/api/integration", get(place::integrations))
+        .route("/api/websearch", post(account::search))
+        .route("/api/websearch/provider", get(account::search_providers))
+        .route("/api/plugin", get(place::plugins))
+        .route("/api/plugin/check", post(place::check_plugins))
+        .route("/api/plugin/update", post(place::update_plugins))
+        .route("/api/integration", get(account::integrations))
+        .route("/api/integration/{item}", get(account::one_integration))
+        .route("/api/integration/{item}/connect/key", post(account::connect_key))
+        .route("/api/integration/{item}/connect/external", post(account::connect_external))
+        .route("/api/integration/{item}/connect/command", post(account::connect_command))
+        .route(
+            "/api/integration/{item}/connect/command/{attempt}",
+            get(account::command_attempt).delete(account::nothing_to_cancel),
+        )
+        .route("/api/integration/{item}/connect/oauth", post(account::connect_oauth))
+        .route(
+            "/api/integration/{item}/connect/oauth/{attempt}",
+            get(account::oauth_attempt).delete(account::cancel_oauth),
+        )
+        .route("/api/integration/{item}/connect/oauth/{attempt}/complete", post(account::complete_oauth))
+        .route("/api/mcp", get(mcp::list))
+        .route("/api/mcp/resource", get(mcp::resources))
+        .route("/api/experimental/mcp/{item}/connect", post(mcp::connect))
+        .route("/api/experimental/mcp/{item}/disconnect", post(mcp::disconnect))
+        .route("/api/experimental/client-mcp", get(mcp::client))
+        .route("/api/experimental/session/{id}/terminal", get(terminal::list).post(terminal::create))
+        .route("/api/experimental/persistent-pty/{item}", put(terminal::update).delete(terminal::remove))
+        .route("/api/experimental/persistent-pty/{item}/snapshot", get(terminal::snapshot))
+        .route("/api/experimental/persistent-pty/{item}/connect-token", post(terminal::ticket))
+        .route("/api/experimental/persistent-pty/{item}/connect", get(terminal::connect))
         .route("/api/shell", get(place::shells).post(place::start_shell))
         .route("/api/shell/{item}", get(place::shell).delete(place::remove_shell))
         .route("/api/shell/{item}/output", get(place::output))

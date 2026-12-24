@@ -10,7 +10,7 @@ use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::input::{self, Flag, Id, Item, Message, Query};
+use super::input::{self, Flag, Id, Item, Message, Owner, Query};
 use crate::attachment::Named;
 use crate::error::{Error, Result};
 use crate::form::{Answer, New};
@@ -158,22 +158,23 @@ pub async fn reply(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn forms(State(app): super::State, Id(id): Id) -> Result<Json<Value>> {
-    app.sessions.get(&id).await?;
-    Ok(Json(json!({"data": app.engine.forms.list(Some(&id), None)})))
+pub async fn forms(State(app): super::State, owner: Owner) -> Json<Value> {
+    Json(json!({"data": app.engine.forms.list(Some(&owner.id), owner.folder.as_ref())}))
 }
 
 pub async fn create_form(
     State(app): super::State,
-    Id(id): Id,
+    Owner { id, folder }: Owner,
     input::Json(new): input::Json<New>,
 ) -> Result<Json<Value>> {
-    let location = app.engine.log(&id).await?.location;
+    let location = match folder {
+        Some(folder) => folder,
+        None => app.engine.log(&id).await?.location,
+    };
     Ok(Json(json!({"data": app.engine.forms.create(&id, location, new)?})))
 }
 
-pub async fn form(State(app): super::State, Id(id): Id, Item(form): Item) -> Result<Json<Value>> {
-    app.sessions.get(&id).await?;
+pub async fn form(State(app): super::State, Owner { id, .. }: Owner, Item(form): Item) -> Result<Json<Value>> {
     Ok(Json(json!({"data": app.engine.forms.find(&id, &form)?})))
 }
 
@@ -185,17 +186,15 @@ pub struct Filled {
 
 pub async fn answer_form(
     State(app): super::State,
-    Id(id): Id,
+    Owner { id, .. }: Owner,
     Item(form): Item,
     input::Json(filled): input::Json<Filled>,
 ) -> Result<StatusCode> {
-    app.sessions.get(&id).await?;
     app.engine.forms.reply(&id, &form, Some(filled.answer))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn dismiss_form(State(app): super::State, Id(id): Id, Item(form): Item) -> Result<StatusCode> {
-    app.sessions.get(&id).await?;
+pub async fn dismiss_form(State(app): super::State, Owner { id, .. }: Owner, Item(form): Item) -> Result<StatusCode> {
     app.engine.forms.reply(&id, &form, None)?;
     Ok(StatusCode::NO_CONTENT)
 }

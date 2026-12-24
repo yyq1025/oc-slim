@@ -43,7 +43,7 @@ fn message_id<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
     starting_with("msg_", input)
 }
 
-fn starting_with<'de, D: Deserializer<'de>>(start: &str, input: D) -> Result<String, D::Error> {
+pub fn starting_with<'de, D: Deserializer<'de>>(start: &str, input: D) -> Result<String, D::Error> {
     let id = String::deserialize(input)?;
     match id.starts_with(start) {
         true => Ok(id),

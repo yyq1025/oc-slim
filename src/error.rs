@@ -40,6 +40,10 @@ pub enum Error {
     PermissionSavedNotFound(String),
     #[error("Shell command not found: {0}")]
     ShellNotFound(String),
+    #[error("PTY session not found: {0}")]
+    TerminalNotFound(String),
+    #[error("{0}")]
+    Forbidden(&'static str),
     #[error("Command not found: {0}")]
     CommandNotFound(String),
     /// The command is there, but it went wrong.
@@ -51,6 +55,17 @@ pub enum Error {
     AgentNotFound(String),
     #[error("Provider not found: {0}")]
     ProviderNotFound(String),
+    #[error("Integration not found: {0}")]
+    IntegrationNotFound(String),
+    #[error("MCP server not found: {0}")]
+    ToolServerNotFound(String),
+    #[error("Integration method not found: {method}")]
+    MethodNotFound { integration: String, method: String },
+    #[error("{kind} attempt not found: {id}")]
+    AttemptNotFound { integration: String, id: String, kind: &'static str },
+    /// The request makes no sense at the moment.
+    #[error("{message}")]
+    Invalid { message: String, kind: Option<&'static str>, field: Option<&'static str> },
     #[error("Form not found: {0}")]
     FormNotFound(String),
     #[error("Form already settled: {0}")]
@@ -79,6 +94,13 @@ macro_rules! internal {
     )*};
 }
 internal!(rusqlite::Error, serde_json::Error, std::io::Error);
+
+impl Error {
+    /// An account could not be connected.
+    pub fn login(message: impl Into<String>) -> Self {
+        Self::Invalid { message: message.into(), kind: Some("integration_authorization"), field: None }
+    }
+}
 
 impl From<tokio_rusqlite::Error<Error>> for Error {
     fn from(error: tokio_rusqlite::Error<Error>) -> Self {
@@ -143,6 +165,37 @@ impl IntoResponse for Error {
             Self::CommandNotFound(id) => missing("CommandNotFoundError", "command", id, message),
             Self::AgentNotFound(id) => missing("AgentNotFoundError", "agentID", id, message),
             Self::ProviderNotFound(id) => missing("ProviderNotFoundError", "providerID", id, message),
+            Self::IntegrationNotFound(id) => missing("IntegrationNotFoundError", "integrationID", id, message),
+            Self::TerminalNotFound(id) => missing("PtyNotFoundError", "ptyID", id, message),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, json!({"_tag": "ForbiddenError", "message": message})),
+            Self::ToolServerNotFound(name) => missing("McpServerNotFoundError", "server", name, message),
+            Self::MethodNotFound { integration, method } => (
+                StatusCode::NOT_FOUND,
+                json!({
+                    "_tag": "IntegrationMethodNotFoundError",
+                    "integrationID": integration,
+                    "methodID": method,
+                    "message": message,
+                }),
+            ),
+            Self::AttemptNotFound { integration, id, .. } => (
+                StatusCode::NOT_FOUND,
+                json!({
+                    "_tag": "IntegrationAttemptNotFoundError",
+                    "integrationID": integration,
+                    "attemptID": id,
+                    "message": message,
+                }),
+            ),
+            Self::Invalid { kind, field, .. } => {
+                let mut body = json!({"_tag": "InvalidRequestError", "message": message});
+                for (name, value) in [("kind", kind), ("field", field)] {
+                    if let Some(value) = value {
+                        body[name] = value.into();
+                    }
+                }
+                (StatusCode::BAD_REQUEST, body)
+            }
             Self::FormNotFound(id) => missing("FormNotFoundError", "id", id, message),
             Self::FormSettled(id) => {
                 (StatusCode::CONFLICT, json!({"_tag": "FormAlreadySettledError", "id": id, "message": message}))

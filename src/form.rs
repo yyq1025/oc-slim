@@ -15,6 +15,9 @@ use crate::event::{Bus, Event};
 use crate::id;
 use crate::project::Location;
 
+/// The owner of a form if nobody knows which session it belongs to.
+pub const EVERYBODY: &str = "global";
+
 /// How long a form can still be looked up when it is done.
 const KEPT: Duration = Duration::from_secs(10 * 60);
 
@@ -299,7 +302,7 @@ fn check_fields(fields: &[Field]) -> Result<(), String> {
     Ok(())
 }
 
-fn check_answer(fields: &[Field], answer: &Answer) -> Result<(), String> {
+pub fn check_answer(fields: &[Field], answer: &Answer) -> Result<(), String> {
     if let Some(key) = answer.keys().find(|key| !fields.iter().any(|field| field.key == **key)) {
         return Err(format!("Unknown form field: {key}"));
     }

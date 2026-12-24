@@ -1,3 +1,4 @@
+mod account;
 mod agent;
 mod attachment;
 mod command;
@@ -5,6 +6,7 @@ mod config;
 mod db;
 mod error;
 mod event;
+mod find;
 mod form;
 mod git;
 mod http;
@@ -13,8 +15,10 @@ mod input;
 mod job;
 mod lock;
 mod markdown;
+mod mcp;
 mod media;
 mod model;
+mod page;
 mod paths;
 mod permission;
 mod project;
@@ -24,7 +28,10 @@ mod shell;
 mod skill;
 mod snapshot;
 mod sort;
+mod terminal;
 mod tool;
+mod vcs;
+mod websearch;
 
 use std::env;
 use std::net::IpAddr;
@@ -40,13 +47,17 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
+use crate::account::store::Store;
 use crate::config::Config;
 use crate::db::Database;
 use crate::event::Bus;
+use crate::find::Finder;
 use crate::http::App;
+use crate::model::Models;
 use crate::paths::{Paths, setting};
 use crate::project::Projects;
 use crate::session::Sessions;
+use crate::websearch::Search;
 
 /// How long requests may take to finish once the server is told to stop.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -81,7 +92,18 @@ async fn main() -> Result<()> {
     let stop = CancellationToken::new();
     let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
     let sessions = Arc::new(Sessions::new(db.clone(), projects));
-    let engine = run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), sessions.clone());
+    let accounts = Arc::new(Store::open(db.clone()).await?);
+    // Fails only if there is one already. The SDK uses the same.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = || reqwest::Client::builder().user_agent(run::USER_AGENT);
+    let search = Search::new(client().build()?, db.clone(), accounts.clone());
+    let models = Arc::new(Models::new(&paths, db.clone(), bus.clone(), accounts, client().build()?));
+    if setting("DISABLE_MODELS_FETCH").is_none() {
+        tokio::spawn(models.clone().follow(stop.clone()));
+    }
+    let engine =
+        run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), sessions.clone(), models, search)?;
     let app = App {
         password,
         here: env::current_dir()?,
@@ -89,6 +111,9 @@ async fn main() -> Result<()> {
         address: address.clone(),
         config,
         engine: engine.clone(),
+        finder: Finder::default(),
+        tickets: Default::default(),
+        branches: vcs::Watch::new(bus.clone())?,
         bus,
         sessions,
         stop: stop.clone(),

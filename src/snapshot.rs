@@ -273,7 +273,7 @@ async fn run(git: &mut Command, input: Option<Vec<u8>>) -> Result<Output> {
 }
 
 /// The output of `git diff`, cut into the pieces for each file.
-fn patches(all: &str) -> Vec<&str> {
+pub fn patches(all: &str) -> Vec<&str> {
     let header = |at: usize| all[at..].lines().next();
     let mut starts: Vec<_> = all.match_indices("\ndiff --git ").map(|(at, _)| at + 1).collect();
     starts.insert(0, 0);

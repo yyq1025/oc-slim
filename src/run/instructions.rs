@@ -3,10 +3,12 @@
 //! The system prompt keeps the first version of each part, so that the provider can reuse what it has read. Whatever
 //! changes later is told in the conversation.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use indexmap::IndexMap;
 use rusqlite::{Connection, params};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -15,10 +17,12 @@ use super::{Log, Turn};
 use crate::config::Entry;
 use crate::db::Write;
 use crate::error::Result;
-use crate::permission::judge;
+use crate::mcp;
+use crate::permission::{judge, never};
 use crate::session::instruction::{self, Hashes, State};
 use crate::session::message::{self, Message};
 use crate::session::{Change, Effect};
+use crate::tool::mcp::{LIST, READ};
 use crate::{skill, sort};
 
 /// Larger files are certainly not instructions.
@@ -26,6 +30,7 @@ const MAX_FILE: u64 = 512 * 1024;
 const NAMES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 
 const CODE_MODE: &str = "core/codemode";
+const SERVERS: &str = "core/mcp-guidance";
 const SKILLS: &str = "core/skill-guidance";
 const FILES: &str = "core/instructions";
 const DATE: &str = "core/date";
@@ -33,7 +38,7 @@ const ENVIRONMENT: &str = "core/environment";
 const TEMPORARY: &str = "core/temp-dir";
 const AGENT: &str = "core/agent";
 /// In the order they are told.
-const ORDER: [&str; 7] = [CODE_MODE, SKILLS, FILES, DATE, ENVIRONMENT, TEMPORARY, AGENT];
+const ORDER: [&str; 8] = [CODE_MODE, SERVERS, SKILLS, FILES, DATE, ENVIRONMENT, TEMPORARY, AGENT];
 /// What a client adds to a session comes last.
 const ADDED: &str = "api/";
 
@@ -50,6 +55,54 @@ struct Skill {
     description: String,
 }
 
+/// What a tool server says about its tools.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Server {
+    server: String,
+    instructions: String,
+    /// False if the tools can be called without a script.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    codemode: Option<bool>,
+}
+
+/// Something in a list that is told one by one.
+trait Listed: PartialEq {
+    fn key(&self) -> &str;
+
+    /// The lines about it.
+    fn entry(&self) -> String;
+}
+
+impl Listed for Skill {
+    fn key(&self) -> &str {
+        &self.id
+    }
+
+    fn entry(&self) -> String {
+        let Skill { id, name, description } = self;
+        format!(
+            "  <skill>\n    <id>{id}</id>\n    <name>{name}</name>\n    <description>{description}</description>\n  \
+             </skill>\n"
+        )
+    }
+}
+
+impl Listed for Server {
+    fn key(&self) -> &str {
+        &self.server
+    }
+
+    fn entry(&self) -> String {
+        let place = Value::from(mcp::clean(&self.server));
+        let how = match self.codemode {
+            Some(false) => String::new(),
+            _ => format!("    Use tools from this server through `execute` under `tools[{place}]`.\n"),
+        };
+        let lines: String = self.instructions.split('\n').map(|line| format!("    {line}\n")).collect();
+        format!("  <server name=\"{}\">\n{how}{lines}  </server>\n", self.server)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Role {
     id: String,
@@ -63,21 +116,29 @@ pub type Parts = IndexMap<String, Value>;
 /// Every part as it is right now.
 pub fn read(turn: &Turn) -> Result<Parts> {
     let mut parts = Parts::new();
-    parts.insert(
-        CODE_MODE.to_owned(),
-        json!({
-            "header": include_str!("../agent/prompt/codemode.txt").trim_end(),
-            "blocks": [{
-                "_tag": "namespace",
-                "path": ["opencode"],
-                "text": "- opencode // Tools for reading MCP resources.",
-            }],
-        }),
-    );
+    let scripted = turn.offered.iter().filter(|tool| !tool.direct);
+    let mut spaces: BTreeMap<_, _> = scripted.map(|tool| (tool.namespace(), String::new())).collect();
+    if ![LIST, READ].iter().all(|name| never(&turn.rules, name)) {
+        spaces.insert("opencode".to_owned(), " // Tools for reading MCP resources.".to_owned());
+    }
+    let block = |(name, about)| json!({"_tag": "namespace", "path": [name], "text": format!("- {name}{about}")});
+    let header = include_str!("../agent/prompt/codemode.txt").trim_end();
+    let blocks: Vec<_> = spaces.into_iter().map(block).collect();
+    parts.insert(CODE_MODE.to_owned(), json!({"header": header, "blocks": blocks}));
+    let servers = turn.place.instructions().into_iter().filter_map(|(server, instructions)| {
+        let mut own = turn.offered.iter().filter(|tool| tool.server == server).peekable();
+        own.peek()?;
+        let codemode = own.all(|tool| tool.direct).then_some(false);
+        Some(Server { server, instructions, codemode })
+    });
+    let servers: Vec<_> = servers.collect();
+    if !servers.is_empty() {
+        parts.insert(SERVERS.to_owned(), serde_json::to_value(servers)?);
+    }
     let skills = skill::all(&turn.entries, &turn.engine.paths, turn.here()).into_values();
     let offered = |skill: skill::Skill| {
         let allowed = judge(&turn.rules, &[], "skill", std::slice::from_ref(&skill.id)) != Effect::Deny;
-        let description = skill.description.filter(|_| skill.offered && allowed)?;
+        let description = skill.description.clone().filter(|_| skill.is_offered() && allowed)?;
         Some(Skill { id: skill.id, name: skill.name, description })
     };
     let mut skills: Vec<_> = skills.filter_map(offered).collect();
@@ -158,14 +219,6 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
-fn entry(skill: &Skill) -> String {
-    let Skill { id, name, description } = skill;
-    format!(
-        "  <skill>\n    <id>{id}</id>\n    <name>{name}</name>\n    <description>{description}</description>\n  \
-         </skill>\n"
-    )
-}
-
 /// How a part reads in the system prompt.
 fn initial(key: &str, value: &Value) -> Result<String> {
     if let Some(name) = key.strip_prefix(ADDED) {
@@ -177,8 +230,7 @@ fn initial(key: &str, value: &Value) -> Result<String> {
     }
     Ok(match key {
         CODE_MODE => {
-            let blocks: Vec<_> =
-                value["blocks"].as_array().into_iter().flatten().map(|block| text(&block["text"])).collect();
+            let blocks: Vec<_> = blocks(value).iter().map(|block| text(&block["text"])).collect();
             format!(
                 "{}\n\n## Namespaces\n\nA namespace is not a tool. Call `search({{ namespace }})` to find its \
                  tools.\n{}",
@@ -186,12 +238,16 @@ fn initial(key: &str, value: &Value) -> Result<String> {
                 blocks.join("\n"),
             )
         }
+        SERVERS => {
+            let servers: Vec<Server> = serde_json::from_value(value.clone())?;
+            format!("<mcp_instructions>\n{}</mcp_instructions>", entries(&servers))
+        }
         SKILLS => {
             let skills: Vec<Skill> = serde_json::from_value(value.clone())?;
             format!(
                 "{}\n<available_skills>\n{}</available_skills>",
                 include_str!("../agent/prompt/skills.txt").trim_end(),
-                skills.iter().map(entry).collect::<String>(),
+                entries(&skills),
             )
         }
         FILES => list(&serde_json::from_value::<Vec<File>>(value.clone())?),
@@ -223,6 +279,7 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
     let Some(new) = new else {
         let gone = match key {
             SKILLS => "Skill guidance is no longer available. Do not use any previously listed skill.".to_owned(),
+            SERVERS => "MCP server instructions are no longer available.".to_owned(),
             FILES => "Previously loaded instructions no longer apply.".to_owned(),
             AGENT => old.map(|old| text(&old["inactive"]).to_owned()).unwrap_or_default(),
             _ => return Ok(None),
@@ -231,9 +288,9 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
     };
     let Some(old) = old else { return initial(key, new).map(Some) };
     Ok(match key {
-        SKILLS => {
-            Some(skills_changed(&serde_json::from_value::<Vec<_>>(old.clone())?, serde_json::from_value(new.clone())?))
-        }
+        CODE_MODE => Some(spaces_changed(old, new)?),
+        SERVERS => Some(list_changed::<Server>(old, new, &ABOUT_SERVERS)?),
+        SKILLS => Some(list_changed::<Skill>(old, new, &ABOUT_SKILLS)?),
         FILES => {
             files_changed(&serde_json::from_value::<Vec<File>>(old.clone())?, serde_json::from_value(new.clone())?)
         }
@@ -251,28 +308,76 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
     })
 }
 
-fn skills_changed(old: &[Skill], new: Vec<Skill>) -> String {
-    let same_id = |list: &[Skill], id: &str| list.iter().any(|skill| skill.id == id);
-    let entries = |skills: Vec<&Skill>| skills.into_iter().map(entry).collect::<String>().trim_end().to_owned();
-    let gone: Vec<_> = old.iter().filter(|skill| !same_id(&new, &skill.id)).map(|skill| skill.id.as_str()).collect();
-    let (known, added): (Vec<_>, Vec<_>) = new.iter().partition(|skill| same_id(old, &skill.id));
-    let other: Vec<_> = known.into_iter().filter(|skill| !old.contains(skill)).collect();
+/// How the change of a list is told.
+struct About {
+    added: &'static str,
+    changed: &'static str,
+    /// The names go in between.
+    gone: [&'static str; 2],
+}
+
+const ABOUT_SKILLS: About = About {
+    added: "New skills are available in addition to those previously listed:",
+    changed: "The following skills have changed. Each entry replaces the previously listed skill with the same ID:",
+    gone: ["The following skill IDs are no longer available and must not be used: ", "."],
+};
+
+const ABOUT_SERVERS: About = About {
+    added: "New MCP server instructions are available in addition to those previously listed:",
+    changed: "The following MCP server instructions have changed. Each entry replaces the previously listed server with \
+              the same name:",
+    gone: ["Instructions for the following MCP servers are no longer available: ", "."],
+};
+
+fn entries<'a, T: Listed + 'a>(list: impl IntoIterator<Item = &'a T>) -> String {
+    list.into_iter().map(T::entry).collect()
+}
+
+fn list_changed<T: Listed + DeserializeOwned>(old: &Value, new: &Value, about: &About) -> Result<String> {
+    let old: Vec<T> = serde_json::from_value(old.clone())?;
+    let new: Vec<T> = serde_json::from_value(new.clone())?;
+    let has = |list: &[T], key: &str| list.iter().any(|item| item.key() == key);
+    let gone: Vec<_> = old.iter().map(T::key).filter(|key| !has(&new, key)).collect();
+    let (known, added): (Vec<_>, Vec<_>) = new.iter().partition(|item| has(&old, item.key()));
+    let other: Vec<_> = known.into_iter().filter(|item| !old.contains(item)).collect();
     let mut lines = vec![];
-    if !added.is_empty() {
-        lines.push("New skills are available in addition to those previously listed:".to_owned());
-        lines.push(entries(added));
-    }
-    if !other.is_empty() {
-        let text =
-            "The following skills have changed. Each entry replaces the previously listed skill with the same ID:";
-        lines.push(text.to_owned());
-        lines.push(entries(other));
+    for (items, text) in [(added, about.added), (other, about.changed)] {
+        if !items.is_empty() {
+            lines.push(text.to_owned());
+            lines.push(entries(items).trim_end().to_owned());
+        }
     }
     if !gone.is_empty() {
-        let gone = gone.join(", ");
-        lines.push(format!("The following skill IDs are no longer available and must not be used: {gone}."));
+        lines.push(format!("{}{}{}", about.gone[0], gone.join(", "), about.gone[1]));
     }
-    lines.join("\n")
+    Ok(lines.join("\n"))
+}
+
+fn blocks(catalog: &Value) -> &[Value] {
+    catalog["blocks"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// Tells which groups of tools for scripts are new or gone, or all of them if that is shorter.
+fn spaces_changed(old: &Value, new: &Value) -> Result<String> {
+    let whole =
+        format!("Code Mode catalog updated. This catalog replaces the previous one:\n\n{}", initial(CODE_MODE, new)?);
+    let (before, after) = (blocks(old), blocks(new));
+    if old["header"] != new["header"] || before.is_empty() || after.is_empty() {
+        return Ok(whole);
+    }
+    let added: Vec<_> =
+        after.iter().filter(|block| !before.contains(block)).map(|block| text(&block["text"])).collect();
+    let gone = before.iter().filter(|block| !after.iter().any(|other| other["path"] == block["path"]));
+    let gone: Vec<_> = gone.map(|block| format!("`{}`", text(&block["path"][0]))).collect();
+    let mut change = "Code Mode catalog updated.".to_owned();
+    if !added.is_empty() {
+        change += "\n\nAdded or updated namespaces (replaces any earlier entry):\n";
+        change += &added.join("\n");
+    }
+    if !gone.is_empty() {
+        change += &format!("\n\nNamespaces no longer available (do not call): {}.", gone.join(", "));
+    }
+    Ok(if change.len() < whole.len() { change } else { whole })
 }
 
 fn files_changed(old: &[File], new: Vec<File>) -> Option<String> {

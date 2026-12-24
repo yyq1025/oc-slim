@@ -7,6 +7,7 @@ use std::fmt;
 
 use serde::de::{self, DeserializeOwned, IntoDeserializer, Visitor};
 use serde::forward_to_deserialize_any;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 const MAX_MESSAGE: usize = 1024;
@@ -35,6 +36,18 @@ enum Step {
 
 pub fn read<T: DeserializeOwned>(value: Value) -> Result<T, Mismatch> {
     T::deserialize(Input(value))
+}
+
+/// Tells a field that is `null` from one that is not there.
+pub fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(input).map(Some)
+}
+
+/// A size of something that has to be there.
+pub fn positive<'de, D: Deserializer<'de>>(input: D) -> Result<u16, D::Error> {
+    let number = i64::deserialize(input)?;
+    let number = if number > 0 { Ok(number) } else { Err("Expected a value greater than 0") };
+    number.map_err(serde::de::Error::custom).map(|number| u16::try_from(number).unwrap_or(u16::MAX))
 }
 
 /// Reads a query. A name that is given more than once becomes a list, which only fits where a list is wanted.

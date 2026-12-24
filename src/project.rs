@@ -50,7 +50,7 @@ pub struct Project {
     pub directory: PathBuf,
     /// The top folder of the main working copy.
     pub canonical: PathBuf,
-    vcs: Option<&'static str>,
+    pub vcs: Option<&'static str>,
     /// The ID an older version gave this repository.
     previous: Option<String>,
 }

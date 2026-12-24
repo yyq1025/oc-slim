@@ -1,14 +1,17 @@
 //! The tools of the agent. Each one checks its input, asks for approval and then acts.
 
 pub mod files;
+pub mod mcp;
 pub mod output;
 mod patch;
 mod question;
 mod read;
+mod repair;
 mod search;
 mod shell;
 mod skill;
 mod subagent;
+mod web;
 mod write;
 
 use std::path::{Path, PathBuf};
@@ -172,6 +175,19 @@ fn arguments<T: DeserializeOwned>(name: &str, value: Value) -> Result<T, Failure
     })
 }
 
+enum Target<'a> {
+    Own(&'a dyn Tool),
+    Scripted(mcp::Scripted),
+}
+
+/// A tool that the model called, maybe not by its right name.
+pub struct Found<'a> {
+    target: Target<'a>,
+    schema: Value,
+    /// How to call it next time.
+    note: Option<String>,
+}
+
 pub struct Tools {
     tools: Vec<Box<dyn Tool>>,
     definitions: Vec<Definition>,
@@ -181,8 +197,7 @@ pub struct Tools {
 impl Tools {
     pub fn new(paths: &Paths) -> Self {
         let locks = Arc::new(Locks::default());
-        let later = ["webfetch", "websearch", "execute"];
-        let mut tools: Vec<Box<dyn Tool>> = vec![
+        let tools: Vec<Box<dyn Tool>> = vec![
             Box::new(write::Edit { locks: locks.clone() }),
             Box::new(write::Write { locks }),
             Box::new(search::Glob),
@@ -192,8 +207,10 @@ impl Tools {
             Box::new(shell::Shell),
             Box::new(skill::Skill),
             Box::new(subagent::Subagent),
+            Box::new(web::WebFetch),
+            Box::new(web::WebSearch),
+            Box::new(Later("execute")),
         ];
-        tools.extend(later.map(|name| Box::new(Later(name)) as Box<dyn Tool>));
         let definitions = serde_json::from_str(include_str!("definitions.json")).expect("the file is part of the code");
         let folder = paths.data.join("tool-output");
         sweep([folder.clone(), paths.data.join("shell")]);
@@ -211,21 +228,72 @@ impl Tools {
         allowed.map(|tool| Definition { description: fill(&tool.description), ..tool.clone() }).collect()
     }
 
-    pub async fn run(&self, name: &str, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
-        let tool = self.tools.iter().find(|tool| tool.name() == name);
-        let tool = tool.ok_or_else(|| Failure::new(format!("The {name} tool is not available yet.")))?;
+    /// What the model means by a name. `offered` are the tools it was told about.
+    pub fn find(&self, turn: &Turn, offered: &[Definition], name: &str) -> Option<Found<'_>> {
+        let own = |name: &str| {
+            let schema = offered.iter().find(|tool| tool.name == name)?.parameters.clone();
+            let target = Target::Own(&**self.tools.iter().find(|tool| tool.name() == name)?);
+            Some(Found { target, schema, note: None })
+        };
+        if let Some(found) = own(name) {
+            return Some(found);
+        }
+        if let Some(tool) = mcp::Scripted::find(turn, name) {
+            let is_direct = offered.iter().any(|tool| tool.name == name);
+            let note = (!is_direct).then(|| {
+                let expression = tool.expression();
+                format!(
+                    "{name} is a Code Mode tool, so this ran inside execute as {expression}(input). Call it there next \
+                     time."
+                )
+            });
+            return Some(Found { schema: tool.schema(), target: Target::Scripted(tool), note });
+        }
+        // Models know this one from other agents.
+        let shell = own("shell").filter(|_| matches!(name, "bash" | "Bash"))?;
+        let note = format!("There is no \"{name}\" tool, so this ran as \"shell\". Call \"shell\" next time.");
+        Some(Found { note: Some(note), ..shell })
+    }
+
+    pub async fn run(&self, found: Found<'_>, call: &Call<'_>, mut input: Value) -> Result<Output, Failure> {
+        let (patience, is_shell) = match &found.target {
+            Target::Own(tool) => (tool.patience(), tool.name() == "shell"),
+            Target::Scripted(_) => (Duration::ZERO, false),
+        };
+        if is_shell
+            && let Some(fields) = input.as_object_mut()
+            && !fields.contains_key("workdir")
+            && let Some(folder) = fields.shift_remove("cwd")
+        {
+            fields.insert("workdir".to_owned(), folder);
+        }
+        let input = repair::repair(input, &found.schema);
         let stopped = async {
             call.stop.cancelled().await;
-            tokio::time::sleep(tool.patience()).await;
+            tokio::time::sleep(patience).await;
+        };
+        let run = async {
+            match &found.target {
+                Target::Own(tool) => tool.run(call, input).await,
+                Target::Scripted(tool) => tool.run(call, input, &self.limits).await,
+            }
         };
         let result = tokio::select! {
             biased;
-            result = tool.run(call, input) => result,
+            result = run => result,
             () = stopped => Err(Problem::aborted(INTERRUPTED).into()),
         };
+        let note = found.note.map(|note| format!("<tool-repair>\n{note}\n</tool-repair>"));
         match result {
-            Ok(output) => Ok(self.limits.apply(output).await),
+            Ok(mut output) => {
+                // First, so that it is not cut when the result is long.
+                output.content.splice(0..0, note.map(Content::text));
+                Ok(self.limits.apply(output).await)
+            }
             Err(mut failure) => {
+                if let Some(note) = note {
+                    failure.problem.message = format!("{note}\n\n{}", failure.problem.message);
+                }
                 let mut metadata = std::mem::take(&mut *call.progress.lock().unwrap());
                 metadata.extend(failure.metadata);
                 failure.metadata = metadata;

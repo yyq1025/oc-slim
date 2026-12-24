@@ -7,7 +7,7 @@ use globset::Glob;
 use ignore::WalkBuilder;
 use indexmap::IndexMap;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::config::Entry;
 use crate::markdown;
@@ -33,8 +33,8 @@ pub struct Skill {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
-    /// Whether the model may find it by itself. Otherwise only the user can bring it up.
-    pub offered: bool,
+    /// `false` if only the user can bring it up.
+    autoinvoke: Option<bool>,
     /// Nothing for those that come with the server.
     file: Option<PathBuf>,
     text: String,
@@ -55,7 +55,7 @@ pub fn all(entries: &[Entry], paths: &Paths, here: &Path) -> IndexMap<String, Sk
         id: id.to_owned(),
         name: name.to_owned(),
         description: Some(description.to_owned()),
-        offered: true,
+        autoinvoke: None,
         file: None,
         text,
     };
@@ -136,13 +136,13 @@ fn read(folder: &Path, file: PathBuf) -> Option<Skill> {
     let alone = file.parent() == Some(folder) && file.file_name().is_some_and(|name| name != FILE);
     let named_after = if alone { file.file_stem() } else { file.parent().and_then(Path::file_name) };
     let id = named_after?.to_string_lossy().into_owned();
-    let offered = head.metadata.as_ref().and_then(|metadata| yes_or_no(metadata.get("opencode/autoinvoke")?));
+    let autoinvoke = head.metadata.as_ref().and_then(|metadata| yes_or_no(metadata.get("opencode/autoinvoke")?));
     let disabled = head.disable_model_invocation.as_ref().and_then(yes_or_no);
     Some(Skill {
         name: head.name.unwrap_or_else(|| id.clone()),
         id,
         description: head.description,
-        offered: offered.unwrap_or(disabled != Some(true)),
+        autoinvoke: autoinvoke.or(disabled.filter(|disabled| *disabled).map(|_| false)),
         text: text.to_owned(),
         file: Some(file),
     })
@@ -186,12 +186,35 @@ fn report(paths: &Paths) -> String {
 }
 
 impl Skill {
+    /// Whether the model may find it by itself.
+    pub fn is_offered(&self) -> bool {
+        self.autoinvoke != Some(false)
+    }
+
     /// The folder that relative paths in the skill refer to.
     pub fn folder(&self) -> String {
         match self.file.as_deref().and_then(Path::parent) {
             Some(folder) => folder.to_string_lossy().into_owned(),
             None => format!("skill://{}", self.id),
         }
+    }
+
+    /// The skill the way clients see it.
+    pub fn shown(&self) -> Value {
+        let path = self.file.as_ref().map(|file| file.to_string_lossy().into_owned());
+        let mut shown = json!({
+            "id": self.id,
+            "name": self.name,
+            "path": path.unwrap_or_else(|| format!("{}/{FILE}", self.folder())),
+            "content": self.text,
+        });
+        if let Some(description) = &self.description {
+            shown["description"] = description.as_str().into();
+        }
+        if let Some(autoinvoke) = self.autoinvoke {
+            shown["autoinvoke"] = autoinvoke.into();
+        }
+        shown
     }
 
     /// What the model reads when the skill is loaded.
@@ -242,7 +265,8 @@ mod tests {
             fs::write(path, text).unwrap();
         }
         let found: Vec<_> = files(&root).into_iter().filter_map(|file| read(&root, file)).collect();
-        let short: Vec<_> = found.iter().map(|skill| (skill.id.as_str(), skill.name.as_str(), skill.offered)).collect();
+        let short: Vec<_> =
+            found.iter().map(|skill| (skill.id.as_str(), skill.name.as_str(), skill.is_offered())).collect();
         assert_eq!(short, [("er", "Deeper", false), ("single", "single", true)]);
         let content = found[0].content();
         assert!(content.contains("# Skill: Deeper\n\nDig.\n\nBase") && content.contains("docs/a.txt</file>"));

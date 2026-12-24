@@ -14,6 +14,7 @@ mod relocate;
 mod request;
 mod rewind;
 mod send;
+mod sight;
 mod slash;
 mod step;
 mod subagent;
@@ -42,9 +43,10 @@ use crate::git::Repository;
 use crate::id;
 use crate::job::{self, Jobs, Work};
 use crate::lock::Locks;
-use crate::model::Catalog;
+use crate::mcp::{self, Offered, Servers};
+use crate::model::{Catalog, Models};
 use crate::paths::Paths;
-use crate::permission::{Permissions, judge};
+use crate::permission::{Permissions, judge, never};
 use crate::project::{Location, Project, Projects};
 use crate::session::change::{Place, Reason, StepEnd, Trigger, record};
 use crate::session::inbox::{self, Delivery, Item, Next, Reach, Waiting};
@@ -52,11 +54,14 @@ use crate::session::message::{self, Problem};
 use crate::session::{self, Change, Effect, Rule, Session, Sessions};
 use crate::shell::Shells;
 use crate::snapshot::Snapshots;
+use crate::terminal::Terminals;
 use crate::tool::{Definition, Tools};
+use crate::websearch::{Choice, Search};
 use ahead::Ahead;
 pub use background::{Note, Wanted};
 use compaction::{Cause, Context};
 pub use estimate::Estimate;
+pub use request::USER_AGENT;
 pub use send::{Extras, MentionedAgent, NamedSkill, Send};
 use step::Outcome;
 
@@ -82,11 +87,18 @@ pub struct Engine {
     pub projects: Arc<Projects>,
     pub sessions: Arc<Sessions>,
     pub permissions: Permissions,
-    pub forms: Forms,
+    pub forms: Arc<Forms>,
     pub shells: Arc<Shells>,
     pub snapshots: Snapshots,
     pub tools: Tools,
     pub jobs: Jobs,
+    pub models: Arc<Models>,
+    pub search: Search,
+    pub terminals: Terminals,
+    /// Tool servers.
+    pub servers: Arc<Servers>,
+    /// Fetches pages. It does not follow redirects by itself.
+    pub web: reqwest::Client,
     /// The variables that commands of a session see instead of those of the server.
     environments: Mutex<HashMap<String, Vec<(String, String)>>>,
     client: ai::Client,
@@ -175,7 +187,12 @@ pub struct Turn {
     repository: Option<Repository>,
     pub entries: Arc<Vec<Entry>>,
     pub agent: Agent,
-    pub catalog: Catalog,
+    pub catalog: Arc<Catalog>,
+    /// Whether the user lets the agent search the web, as far as anybody knows.
+    can_search: bool,
+    /// The tool servers here, and what they offer.
+    pub place: Arc<mcp::Place>,
+    pub offered: Vec<Arc<Offered>>,
     pub rules: Arc<[Rule]>,
 }
 
@@ -199,10 +216,28 @@ fn answer(write: &Write, session: &str) -> Result<bool> {
 }
 
 impl Engine {
-    pub fn new(db: Database, bus: Bus, paths: Paths, config: Arc<Config>, sessions: Arc<Sessions>) -> Arc<Self> {
-        Arc::new(Self {
+    pub fn new(
+        db: Database,
+        bus: Bus,
+        paths: Paths,
+        config: Arc<Config>,
+        sessions: Arc<Sessions>,
+        models: Arc<Models>,
+        search: Search,
+    ) -> reqwest::Result<Arc<Self>> {
+        let client = || reqwest::Client::builder().user_agent(USER_AGENT);
+        let web = client().redirect(reqwest::redirect::Policy::none()).build()?;
+        let plain = client().build()?;
+        let forms = Arc::new(Forms::new(bus.clone()));
+        let accounts = models.accounts.clone();
+        let home = paths.home.clone();
+        let servers = Servers::new(db.clone(), bus.clone(), config.clone(), forms.clone(), accounts, plain, home);
+        let terminals = Terminals::new(&paths, bus.clone());
+        Ok(Arc::new(Self {
+            terminals,
+            servers,
+            forms,
             permissions: Permissions::new(db.clone(), bus.clone()),
-            forms: Forms::new(bus.clone()),
             shells: Shells::new(bus.clone()),
             snapshots: Snapshots::new(&paths.data, &paths.home),
             tools: Tools::new(&paths),
@@ -220,9 +255,12 @@ impl Engine {
             bus,
             paths,
             config,
+            models,
+            search,
+            web,
             projects: sessions.projects.clone(),
             sessions,
-        })
+        }))
     }
 
     pub async fn log(&self, id: &str) -> Result<Log> {
@@ -440,10 +478,18 @@ impl Engine {
             End::Failed(Problem::new("unknown", format!("Agent not found: {:?}", wanted.unwrap_or("default"))))
         })?;
         let own = session.permissions.iter().flat_map(|rules| &rules.0);
+        let rules: Arc<[Rule]> = agent.permissions.iter().chain(own).cloned().collect();
+        let place = self.servers.at(&log.location).await?;
+        place.settle().await;
+        let mut offered = place.tools();
+        offered.retain(|tool| !never(&rules, &tool.name()));
         Ok(Turn {
-            rules: agent.permissions.iter().chain(own).cloned().collect(),
+            rules,
             repository: self.projects.repository(&project),
-            catalog: Catalog::new(&entries),
+            catalog: Arc::new(self.models.catalog(&entries).await?),
+            can_search: self.search.choice(&entries).await? != Some(Choice::Off),
+            offered,
+            place,
             engine: self.clone(),
             log: log.clone(),
             stop: stop.clone(),
@@ -539,9 +585,15 @@ impl Engine {
             self.forms.dismiss_all(id);
             self.environments.lock().unwrap().remove(id);
             self.ahead.take(id);
+            self.search.forget(id);
         }
         let deleted = self.sessions.delete(id).await;
         self.deleting.lock().unwrap().retain(|id| !family.contains(id));
+        if deleted.is_ok() {
+            for id in &family {
+                self.terminals.remove_all(id).await;
+            }
+        }
         deleted
     }
 
@@ -644,10 +696,19 @@ impl Engine {
             tracing::warn!("some work did not end in time");
         }
         self.shells.stop_all();
+        self.terminals.close().await;
+        self.servers.close().await;
     }
 
     fn definitions(&self, turn: &Turn) -> Vec<Definition> {
         let mut tools = self.tools.definitions(&turn.rules, &turn.shell());
+        tools.extend(turn.offered.iter().filter(|tool| tool.direct).map(|tool| Definition {
+            name: tool.name(),
+            description: tool.tool.description.as_deref().unwrap_or_default().to_owned(),
+            parameters: Value::Object((*tool.tool.input_schema).clone()),
+        }));
+        tools.sort_by(|a, b| (a.name == "execute", &a.name).cmp(&(b.name == "execute", &b.name)));
+        tools.retain(|tool| turn.can_search || tool.name != "websearch");
         let Some(tool) = tools.iter_mut().find(|tool| tool.name == "subagent") else { return tools };
         let mut agents: Vec<_> = agent::all(&turn.entries, &self.paths.home).into_values().collect();
         agents.retain(|agent| {

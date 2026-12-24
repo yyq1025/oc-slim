@@ -9,7 +9,7 @@ use crate::agent;
 use crate::error::Result;
 use crate::model::Chosen;
 use crate::session::message::{self, Message};
-use crate::session::{self, Change, Model};
+use crate::session::{self, Change};
 
 const MAX_TITLE: usize = 100;
 /// How much of the conversation is shown for another title.
@@ -57,16 +57,12 @@ impl Engine {
         let agents = agent::all(&turn.entries, &self.paths.home);
         let Some(titler) = agents.get("title") else { return Ok(()) };
         let primary = turn.catalog.choose(turn.session.model.as_ref().or(turn.agent.model.as_ref())).ok();
-        let small = titler.model.clone();
-        let small = small.or_else(|| primary.as_ref().map(|chosen| chosen.reference.clone()));
-        let chosen = small.and_then(|model| {
-            let quick = if model.variant.is_some_and(|variant| variant != "default") {
-                titler.model.clone()?
-            } else {
-                turn.catalog.quick(&Model { variant: None, ..model })
-            };
-            turn.catalog.choose(Some(&quick)).ok()
-        });
+        let small = match (&titler.model, &primary) {
+            (Some(model), _) => Some(turn.catalog.brief(model)),
+            (None, Some(primary)) => turn.catalog.cheaper(&primary.reference),
+            (None, None) => None,
+        };
+        let chosen = small.and_then(|model| turn.catalog.choose(Some(&model)).ok());
         let mut title = None;
         for model in chosen.iter().chain(&primary) {
             title = ask(&turn, model, titler.system.as_deref(), &text).await?;

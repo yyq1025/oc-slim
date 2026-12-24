@@ -3,12 +3,15 @@
 use opencode_ai as ai;
 use serde_json::{Value, json};
 
-use super::{Turn, estimate};
+use super::{Turn, estimate, sight};
 use crate::attachment;
 pub use crate::attachment::Piece;
 use crate::model::Chosen;
 use crate::session::message::{Assistant, Content, Message, Native, Part, ToolPart, ToolState};
 use crate::tool::Definition;
+
+/// Who asks, for every request this server makes.
+pub const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
 /// How much of what the model can read is left alone, in percent, because nobody counts tokens exactly.
 const MARGIN: u64 = 1;
@@ -55,6 +58,7 @@ pub fn build(
 ) -> ai::Request {
     let system = system(turn, model, tools, instructions);
     let mut messages = messages(history, model);
+    sight::fit(&mut messages, model);
     if last {
         messages.push(ai::Message::assistant_text(LAST_STEP));
     }
@@ -79,25 +83,36 @@ pub fn aside(turn: &Turn, model: &Chosen, system: Option<&str>, text: &str) -> a
 fn finish(request: ai::Request, turn: &Turn, model: &Chosen) -> ai::Request {
     let session = turn.log.session.as_ref();
     let mut http = model.http.clone();
-    for name in ["x-opencode-session-id", "x-session-affinity", "X-Session-Id", "x-opencode-session"] {
-        http = http.header(name, session);
+    // Sessions that begin with the same words go to the same place.
+    let relative = turn.session.parent.as_deref().or(turn.session.fork.as_ref().map(|fork| fork.session.as_str()));
+    let kin = relative.unwrap_or(session);
+    http = http.header("x-opencode-session-id", session);
+    for name in ["x-session-affinity", "X-Session-Id", "x-opencode-session"] {
+        http = http.header(name, kin);
     }
     if let Some(parent) = &turn.session.parent {
         http = http.header("x-opencode-parent-session-id", parent).header("x-parent-session-id", parent);
     }
-    let agent = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
-    http = http.header("x-opencode-project", &turn.session.project).header("User-Agent", agent);
+    http = http.header("x-opencode-project", &turn.session.project).header("User-Agent", USER_AGENT);
     for (name, value) in turn.agent.request.headers.iter().flatten() {
         http = http.header(name, value);
     }
     if let Some(body) = crate::agent::body(&turn.agent) {
         http = http.body(body);
     }
-    let request = request.http(http);
-    match &model.effort {
-        Some(effort) => request.reasoning_effort(effort.as_str()),
+    // Some providers take no more than 64 characters.
+    let short = kin.strip_prefix("ses_").filter(|id| id.len() == 64 && id.bytes().all(is_hex)).unwrap_or(kin);
+    let request = request.http(http).affinity(short);
+    match model.cache {
+        Some(life) => {
+            request.cache(ai::CachePolicy::Custom(ai::CachePolicyObject { ttl: Some(life), ..Default::default() }))
+        }
         None => request,
     }
+}
+
+fn is_hex(byte: u8) -> bool {
+    matches!(byte, b'0'..=b'9' | b'a'..=b'f')
 }
 
 fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {

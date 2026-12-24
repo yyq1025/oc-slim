@@ -17,6 +17,7 @@ pub async fn check(request: Request, next: Next) -> Response {
 
     let foreign = matches!(site.as_deref(), Some("cross-site" | "same-site"));
     let link = mode.as_deref() == Some("navigate");
+    let upgrades = request.headers().contains_key(header::UPGRADE);
     let asks = request.method() == Method::OPTIONS && origin.is_some();
     let mut response = if asks {
         preflight(&headers)
@@ -27,6 +28,10 @@ pub async fn check(request: Request, next: Next) -> Response {
         next.run(request).await
     };
 
+    if upgrades && response.status() != StatusCode::SWITCHING_PROTOCOLS {
+        // Some clients would wait for the other protocol for ever.
+        response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     let headers = response.headers_mut();
     if let Some(origin) = origin.filter(|_| known).and_then(|origin| origin.parse().ok()) {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
@@ -34,6 +39,13 @@ pub async fn check(request: Request, next: Next) -> Response {
     headers.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("etag,vary"));
     vary(headers, if asks { &["origin"] } else { &["origin", "accept-encoding"] });
     response
+}
+
+/// Whether a page may open a connection that stays. Programs name no page, and may.
+pub fn may_connect(headers: &HeaderMap) -> bool {
+    let text = |name| headers.get(name).and_then(|value: &HeaderValue| value.to_str().ok());
+    headers.get(header::ORIGIN).is_none()
+        || text(header::ORIGIN).is_some_and(|origin| is_known(origin, text(header::HOST)))
 }
 
 /// Names what the answer depends on, each thing once, next to what other layers named already.

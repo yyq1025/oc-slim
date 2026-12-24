@@ -15,3 +15,7 @@ pub async fn update(State(app): super::State, input::Json(patch): input::Json<Pa
     app.config.update(&patch)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn shells() -> Json<Vec<crate::shell::Installed>> {
+    Json(crate::shell::installed())
+}

@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer};
 
 use super::files::{NAMES, SYNTAX};
 use super::settings::is_model;
+use crate::input::given;
 
 /// The settings a client may change. `null` removes a value.
 #[derive(Debug, Deserialize)]
@@ -45,11 +46,6 @@ fn model_name<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
     let name = String::deserialize(input)?;
     let shape = r"Expected a string matching the RegExp ^[^/#]+\/[^#]+(?:#[^#]+)?$";
     if is_model(&name) { Ok(name) } else { Err(serde::de::Error::custom(shape)) }
-}
-
-/// Tells a field that is `null` from one that is not there.
-fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<Option<Option<T>>, D::Error> {
-    Option::deserialize(input).map(Some)
 }
 
 pub fn apply(folder: &Path, patch: &Patch) -> Result<()> {
