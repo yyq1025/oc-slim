@@ -55,14 +55,16 @@ Why use it: with ten sessions answering at once it took 19 MB of memory, and ope
 - It works with opencode 2.6.7 and with no other version.
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
   is of an older or newer opencode. opencode keeps running then.
-- **Do not open the desktop app of opencode meanwhile.** It would find this server too, and needs much more than there is here.
+- The desktop app of opencode finds this server too. Sending messages basically works there, but **better leave its settings alone**:
+  some of them need things that are missing here. Automations and voice do not work either.
+  To use all of the app, run `oc-slim stop` first. An update of the app puts opencode's own server back.
 - After `oc-slim stop`, an open interface, or the next `opencode`, starts opencode's own server again.
 - An opencode of another version puts its own server back as soon as it is opened.
 - Open terminals of opencode end when its server stops.
 - Server plugins of opencode do not run, and opencode's remote access is off.
 - Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
-- Only the terminal interface and `opencode run`, `session`, `models`, `mcp`, `service` and `stats` are tested.
-  Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work.
+- Only the terminal interface and `opencode run`, `session`, `models`, `mcp`, `service` and `stats` have tests.
+  Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work in the terminal either.
 
 How it works: opencode's server writes its address, version and password to `~/.local/state/opencode/service.json`, and
 its clients look there. `service.rs` ends the server named in that file and puts its own entry in,

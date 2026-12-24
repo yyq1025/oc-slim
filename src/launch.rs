@@ -28,7 +28,7 @@ pub const EXPLANATION: &str = "nothing was started.\n\n\
 pub fn warn(paths: &Paths) {
     eprintln!(
         "Experimental: oc-slim now stands in for opencode, and reads and writes your real opencode sessions.\n\
-         Until it stops, `opencode` in any folder uses it. Do not open the desktop app of opencode meanwhile.\n\
+         Until it stops, `opencode` in any folder uses it, and so does the desktop app. Better leave the settings there alone.\n\
          Server plugins of opencode do not run. `oc-slim stop` puts opencode back.\n\
          No backup is made. To make one yourself:\n  \
          sqlite3 '{}' \"VACUUM INTO 'opencode-backup.db'\"\n",
