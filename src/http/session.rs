@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -42,14 +42,14 @@ pub struct Period {
 /// What was done in a while.
 pub async fn stats(State(app): super::State, Query(period): Query<Period>) -> Result<Json<Value>> {
     let zone = period.timezone.as_deref().unwrap_or("UTC");
-    let zone = Tz::from_str_insensitive(zone).map_err(|_| Error::Refused(format!("Invalid time zone: {zone}")))?;
+    let zone = TimeZone::get(zone).map_err(|_| Error::Refused(format!("Invalid time zone: {zone}")))?;
     let to = period.to.unwrap_or_else(crate::id::now);
     if period.from.is_some_and(|from| from >= to) {
         return Err(Error::Refused("Stats range must end after it starts".to_owned()));
     }
     let range = stats::Range { from: period.from, to, project: period.project.filter(|project| !project.is_empty()) };
     let tools = period.tools.unwrap_or(stats::Tools::Summary);
-    let collect = move |db: &rusqlite::Connection| stats::collect(db, &range, zone, tools);
+    let collect = move |db: &rusqlite::Connection| stats::collect(db, &range, &zone, tools);
     Ok(Json(json!({"data": app.engine.db.read(collect).await?})))
 }
 

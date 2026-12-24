@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{DateTime, NaiveDate};
-use chrono_tz::Tz;
 use indexmap::IndexMap;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -87,7 +88,7 @@ const WITHIN: &str = "message.time_created >= ?1 AND message.time_created < ?2
     AND (session.fork_session_id IS NULL OR message.time_created >= session.time_created)
     AND (?3 IS NULL OR session.project_id = ?3)";
 
-pub fn collect(db: &Connection, range: &Range, zone: Tz, wanted: Tools) -> Result<Value> {
+pub fn collect(db: &Connection, range: &Range, zone: &TimeZone, wanted: Tools) -> Result<Value> {
     let (to, project) = (range.to, range.project.as_deref());
     let first = || {
         let query = format!(
@@ -104,7 +105,7 @@ pub fn collect(db: &Connection, range: &Range, zone: Tz, wanted: Tools) -> Resul
 
     let (mut sessions, mut subagents) = (HashSet::new(), HashSet::new());
     let (mut prompts, mut steps, mut tokens, mut cost) = (0_u64, 0_u64, Tokens::default(), 0.0);
-    let mut days: BTreeMap<NaiveDate, u64> = BTreeMap::new();
+    let mut days: BTreeMap<Date, u64> = BTreeMap::new();
     let mut models: IndexMap<(String, String, Option<String>), ModelUse> = IndexMap::new();
     let query = format!(
         "SELECT message.session_id, session.parent_id IS NOT NULL, message.type, message.time_created,
@@ -131,8 +132,8 @@ pub fn collect(db: &Connection, range: &Range, zone: Tz, wanted: Tools) -> Resul
         steps += 1;
         tokens.add(&used);
         cost += paid;
-        if let Some(time) = DateTime::from_timestamp_millis(row.get(3)?) {
-            *days.entry(time.with_timezone(&zone).date_naive()).or_default() += 1;
+        if let Ok(time) = Timestamp::from_millisecond(row.get(3)?) {
+            *days.entry(zone.to_datetime(time).date()).or_default() += 1;
         }
         let filled = |column| row.get::<_, Option<String>>(column).map(|text| text.filter(|text| !text.is_empty()));
         let (Some(provider), Some(id), variant) = (filled(4)?, filled(5)?, filled(6)?) else { continue };
@@ -207,12 +208,12 @@ fn tools(db: &Connection, from: i64, to: i64, project: Option<&str>, wanted: Too
 }
 
 /// The most days in a row on which something was done.
-fn longest_streak<'a>(days: impl Iterator<Item = &'a NaiveDate>) -> u64 {
+fn longest_streak<'a>(days: impl Iterator<Item = &'a Date>) -> u64 {
     let (mut longest, mut current, mut expected) = (0, 0, None);
     for day in days {
         current = if expected == Some(*day) { current + 1 } else { 1 };
         longest = longest.max(current);
-        expected = day.succ_opt();
+        expected = day.tomorrow().ok();
     }
     longest
 }
@@ -230,7 +231,7 @@ mod tests {
 
     #[test]
     fn small_sums() {
-        let day = |month, day| NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        let day = |month, day| Date::constant(2026, month, day);
         assert_eq!(longest_streak([].iter()), 0);
         assert_eq!(longest_streak([day(2, 3), day(2, 4), day(2, 6), day(2, 27), day(2, 28), day(3, 1)].iter()), 3);
         assert_eq!(median(vec![]), None);
