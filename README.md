@@ -1,8 +1,9 @@
 # oc-slim
 
-A small agent server in Rust with the HTTP interface of opencode 2.6.7, so clients of opencode can talk to it. The name
-is provisional. It replaces the trimmed TypeScript server in `../opencode-slim` step by step; that server is the
-reference for how everything behaves.
+The server of opencode 2.6.7, rewritten in Rust with less in it. The interface of opencode works with it as it is.
+
+How we know that it behaves the same: 94 scenarios were recorded with a trimmed copy of the original server, and have to give
+the same replies, events, model input and database rows here. See [`conformance/`](conformance).
 
 ## This is an experiment
 
@@ -29,12 +30,15 @@ curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.6.7
 opencode
 ```
 
-Then:
+Then, with Rust installed:
 
 ```bash
-cargo install --path .
+cargo install --path . --locked
 oc-slim --as-opencode
 ```
+
+Once there is a release, `install.sh` does the same without Rust. It downloads the program for macOS or Linux, checks it, and puts it
+into `~/.local/bin`. To make a release, push a tag such as `v0.1.0`.
 
 This opens opencode in the current folder, with your settings, accounts and sessions. From then on, plain `opencode` in any folder
 uses this server, also `opencode -s` to go on with a session, until the server stops, for example with the computer.
@@ -48,10 +52,11 @@ uses this server, also `opencode -s` to go on with a session, until the server s
 Without `--as-opencode`, nothing is started, so that nobody takes the place of opencode by accident.
 
 Why use it: with ten sessions answering at once it took 19 MB of memory, and opencode 2.6.7 took 189 MB (macOS on Apple silicon,
-`bun conformance/memory.ts run-10-same` in `../opencode-slim`).
+`bun conformance/memory.ts run-10-same`).
 
 ## What to know
 
+- It has only been used on macOS with an Apple chip. It is written for Linux too, but was never tried there.
 - It works with opencode 2.6.7 and with no other version.
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
   is of an older or newer opencode. opencode keeps running then.
@@ -72,7 +77,7 @@ and a second one in `~/.local/state/oc-slim`, by which `oc-slim stop` knows it. 
 the same to us, we stop.
 `session/stored.rs` reads messages that older versions of opencode stored in other shapes, and never rewrites them.
 
-`bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own, and
+`bun conformance/takeover.ts` tests all of this with the installed opencode in folders of its own, and
 `bun conformance/launch.ts` tests how it opens and stops.
 
 | Variable | Meaning |
@@ -84,7 +89,7 @@ the same to us, we stop.
 ## Compare with the reference
 
 ```bash
-cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim serve --own --port {port} --resume"
+cargo build && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
 All 94 scenarios give the same result.
@@ -94,6 +99,20 @@ its database is `~/.local/share/oc-slim/oc-slim.db` (or `OC_SLIM_DB`), it listen
 `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
+
+## How much code
+
+Lines of the server without tests, comments and blank lines:
+
+| | Server | Model SDK |
+|---|---|---|
+| opencode 2.6.7 | 143,000 | 32,000 |
+| The trimmed copy it was recorded with | 116,000 | 32,000 |
+| oc-slim | 26,000 | the official Rust one, as a crate |
+
+This does not say that Rust takes less code. oc-slim does less: it has no plugins, no logins in the browser, and not everything that
+opencode does for single providers. The trimmed copy lost only what was easy to take out, and still has code that never runs. Both use
+other libraries that are not counted. Counted for opencode: `core`, `server`, `protocol`, `schema`, `codemode`, `util` and `plugin`.
 
 ## Code
 
