@@ -1,13 +1,13 @@
 //! Searches the web with one of several services. Most of them also answer without an account.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use chrono::{DateTime, NaiveDate};
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use rand::seq::IndexedRandom;
@@ -16,6 +16,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use serde_with::skip_serializing_none;
+use sse_stream::SseStream;
 
 use crate::account::method::{self, Method};
 use crate::account::store::{Secret, Store};
@@ -455,11 +456,12 @@ fn wait(after: &str) -> Option<Duration> {
 async fn result(body: &str) -> anyhow::Result<Value> {
     let mut messages: Vec<Value> = serde_json::from_str(body).into_iter().collect();
     if messages.is_empty() {
-        // Some leave out the empty line at the end.
+        // Some leave out the empty line at the end. The parser drops a whole piece if it stumbles over one line in it.
         let feed = format!("{body}\n\n");
-        let events = futures_util::stream::iter([Ok::<_, std::convert::Infallible>(feed)]).eventsource();
-        let events: Vec<_> = events.collect().await;
-        messages.extend(events.into_iter().flatten().filter_map(|event| serde_json::from_str(&event.data).ok()));
+        let lines = feed.split_inclusive('\n').map(|line| Ok::<_, Infallible>(line.as_bytes()));
+        let events: Vec<_> = SseStream::from_bytes_stream(futures_util::stream::iter(lines)).collect().await;
+        let texts = events.into_iter().flatten().filter_map(|event| event.data);
+        messages.extend(texts.filter_map(|text| serde_json::from_str(&text).ok()));
     }
     let answer = messages.into_iter().find(|message| message.get("id").is_some() && message.get("method").is_none());
     let mut answer = answer.context("The service did not answer")?;
@@ -535,6 +537,14 @@ mod tests {
         let feed = "event: message\ndata: {\"method\":\"ping\",\"id\":3}\n\ndata: {\"id\":1,\"result\":{\"a\":1}}";
         assert_eq!(result(feed).await.unwrap(), json!({"a": 1}));
         assert_eq!(result(r#"{"id":1,"result":2}"#).await.unwrap(), json!(2));
+        for odd in [
+            ": hello\r\n\r\nid: 1\r\ndata: {\"id\":1,\r\ndata: \"result\":2}\r\n\r\n",
+            "\u{feff}data:{\"id\":1,\"result\":2}\n",
+            "nonsense\nretry: soon\nevent: a\nevent: b\ndata: {\"id\":1,\"result\":2}\n\n",
+            "event: a\nevent: b\ndata: 1\n\ndata: {\"id\":1,\"result\":2}\n\n",
+        ] {
+            assert_eq!(result(odd).await.ok(), Some(json!(2)), "{odd}");
+        }
         let error = result(r#"{"id":1,"error":{"message":"No"}}"#).await.unwrap_err();
         assert_eq!(error.to_string(), "No");
         assert!(result("hello").await.is_err());
