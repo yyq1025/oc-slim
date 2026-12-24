@@ -13,7 +13,7 @@ use tokio::process::Command;
 pub struct Repository {
     /// The folder that holds the checked-out files.
     pub worktree: PathBuf,
-    git_dir: PathBuf,
+    pub git_dir: PathBuf,
     /// What all working copies of the repository share.
     pub common_dir: PathBuf,
 }

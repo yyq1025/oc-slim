@@ -12,6 +12,7 @@ pub const APP: &str = "oc-slim";
 pub struct Paths {
     pub home: PathBuf,
     pub config: PathBuf,
+    pub data: PathBuf,
     pub database: PathBuf,
     pub tmp: PathBuf,
 }
@@ -23,7 +24,7 @@ impl Paths {
         let config = setting("CONFIG_DIR").map_or_else(|| xdg.config_dir().join(APP), PathBuf::from);
         // A relative path in OC_SLIM_DB is meant inside the data folder.
         let database = data.join(setting("DB").unwrap_or_else(|| format!("{APP}.db")));
-        Ok(Self { home: xdg.home_dir().to_owned(), config, database, tmp: env::temp_dir().join(APP) })
+        Ok(Self { home: xdg.home_dir().to_owned(), config, data, database, tmp: env::temp_dir().join(APP) })
     }
 }
 

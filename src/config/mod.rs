@@ -2,7 +2,7 @@
 
 mod edit;
 mod files;
-mod settings;
+pub mod settings;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};

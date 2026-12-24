@@ -82,6 +82,12 @@ impl Projects {
         Ok(project)
     }
 
+    /// The git repository of a project that `resolve` has just found.
+    pub fn repository(&self, project: &Project) -> Option<Repository> {
+        let known = self.known.lock().unwrap();
+        known.values().map(|(repository, ..)| repository).find(|found| found.worktree == project.directory).cloned()
+    }
+
     async fn discover(&self, directory: &Path) -> Project {
         for folder in directory.ancestors() {
             if folder.join(".git").exists() {

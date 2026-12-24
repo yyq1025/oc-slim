@@ -16,11 +16,11 @@ pub struct Settings {
     #[serde(rename = "$schema", deserialize_with = "fitting")]
     schema: Option<String>,
     #[serde(deserialize_with = "fitting")]
-    shell: Option<String>,
+    pub shell: Option<String>,
     #[serde(deserialize_with = "fitting")]
-    model: Option<ModelChoice>,
+    pub model: Option<ModelChoice>,
     #[serde(deserialize_with = "fitting")]
-    default_agent: Option<String>,
+    pub default_agent: Option<String>,
     #[serde(deserialize_with = "fitting")]
     update: Option<Update>,
     #[serde(deserialize_with = "fitting")]
@@ -34,12 +34,12 @@ pub struct Settings {
     #[serde(deserialize_with = "fitting")]
     automations: Option<bool>,
     #[serde(deserialize_with = "fitting_items")]
-    permissions: Option<Vec<Rule>>,
+    pub permissions: Option<Vec<Rule>>,
     policies: Option<Value>,
     #[serde(deserialize_with = "fitting_fields")]
-    agents: Option<IndexMap<String, Agent>>,
+    pub agents: Option<IndexMap<String, Agent>>,
     #[serde(deserialize_with = "fitting")]
-    snapshots: Option<bool>,
+    pub snapshots: Option<bool>,
     watcher: Option<Value>,
     formatter: Option<Value>,
     lsp: Option<Value>,
@@ -52,13 +52,13 @@ pub struct Settings {
     #[serde(deserialize_with = "fitting_fields")]
     commands: Option<IndexMap<String, Command>>,
     #[serde(deserialize_with = "fitting_items")]
-    instructions: Option<Vec<String>>,
+    pub instructions: Option<Vec<String>>,
     references: Option<Value>,
     websearch: Option<Value>,
     plugins: Option<Value>,
     worktree: Option<Value>,
     warming: Option<Value>,
-    providers: Option<Value>,
+    pub providers: Option<Value>,
     identities: Option<Value>,
     experimental: Option<Value>,
     /// The old way to choose the model that writes titles.
@@ -103,23 +103,23 @@ struct Enterprise {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Agent {
-    model: Option<ModelChoice>,
-    request: Option<Request>,
-    system: Option<String>,
-    description: Option<String>,
-    mode: Option<Mode>,
-    hidden: Option<bool>,
+pub struct Agent {
+    pub model: Option<ModelChoice>,
+    pub request: Option<Request>,
+    pub system: Option<String>,
+    pub description: Option<String>,
+    pub mode: Option<Mode>,
+    pub hidden: Option<bool>,
     #[serde(default, deserialize_with = "color")]
-    color: Option<String>,
-    steps: Option<std::num::NonZeroU32>,
-    disabled: Option<bool>,
-    permissions: Option<Vec<Rule>>,
+    pub color: Option<String>,
+    pub steps: Option<std::num::NonZeroU32>,
+    pub disabled: Option<bool>,
+    pub permissions: Option<Vec<Rule>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Mode {
+pub enum Mode {
     Subagent,
     Primary,
     All,
@@ -127,9 +127,9 @@ enum Mode {
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Request {
-    headers: Option<IndexMap<String, String>>,
-    body: Option<Map<String, Value>>,
+pub struct Request {
+    pub headers: Option<IndexMap<String, String>>,
+    pub body: Option<Map<String, Value>>,
 }
 
 #[skip_serializing_none]
@@ -147,11 +147,11 @@ struct Command {
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Written")]
-struct ModelChoice {
+pub struct ModelChoice {
     #[serde(rename = "providerID")]
-    provider: String,
-    model: String,
-    variant: Option<String>,
+    pub provider: String,
+    pub model: String,
+    pub variant: Option<String>,
 }
 
 #[derive(Deserialize)]

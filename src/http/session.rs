@@ -22,11 +22,6 @@ pub async fn create(State(app): super::State, input::Json(new): input::Json<New>
     Ok(Json(json!({"data": session})))
 }
 
-/// The sessions whose agent is at work. There are none until the agent is there.
-pub async fn active() -> Json<Value> {
-    Json(json!({"data": {}}))
-}
-
 pub async fn read(State(app): super::State, Id(id): Id) -> Result<Json<Value>> {
     Ok(Json(json!({"data": app.sessions.get(&id).await?})))
 }
@@ -36,12 +31,17 @@ pub async fn update(
     Id(id): Id,
     input::Json(update): input::Json<Update>,
 ) -> Result<StatusCode> {
-    app.sessions.update(id, update).await?;
+    // An empty title asks for a new one.
+    let think = update.title.as_deref() == Some("");
+    app.sessions.update(id.clone(), update).await?;
+    if think {
+        app.engine.think_of_title(&id).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn delete(State(app): super::State, Id(id): Id) -> Result<StatusCode> {
-    app.sessions.delete(id).await?;
+    app.engine.delete(&app.sessions, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

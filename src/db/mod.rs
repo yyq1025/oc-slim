@@ -80,14 +80,19 @@ impl Deref for Write<'_> {
 }
 
 impl Write<'_> {
-    /// Gives `event` the next number in the history of `aggregate`, a session or a project, and returns the number.
-    pub fn record(&mut self, aggregate: &str, version: u32, event: Event) -> Result<i64> {
-        let seq = self.transaction.query_row(
+    /// Takes the next number in the history of `aggregate`, a session or a project.
+    pub fn number(&self, aggregate: &str) -> Result<i64> {
+        Ok(self.transaction.query_row(
             "INSERT INTO event_sequence (aggregate_id, seq) VALUES (?1, 0)
              ON CONFLICT (aggregate_id) DO UPDATE SET seq = seq + 1 RETURNING seq",
             [aggregate],
             |row| row.get(0),
-        )?;
+        )?)
+    }
+
+    /// Gives `event` the next number in the history of `aggregate` and returns the number.
+    pub fn record(&mut self, aggregate: &str, version: u32, event: Event) -> Result<i64> {
+        let seq = self.number(aggregate)?;
         self.announce(Event { durable: Some(Durable { aggregate: aggregate.to_owned(), seq, version }), ..event });
         Ok(seq)
     }

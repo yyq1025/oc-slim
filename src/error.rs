@@ -15,12 +15,33 @@ pub enum Error {
     Input { problem: Mismatch, kind: &'static str },
     #[error("{0}")]
     Refused(String),
-    #[error("Invalid cursor")]
-    Cursor,
+    #[error("{0}")]
+    Cursor(&'static str),
     #[error("Session not found: {0}")]
     SessionNotFound(String),
     #[error("Location not found: {0}")]
     LocationNotFound(String),
+    #[error("Permission request not found: {0}")]
+    PermissionNotFound(String),
+    #[error("Saved permission not found: {0}")]
+    PermissionSavedNotFound(String),
+    #[error("Shell command not found: {0}")]
+    ShellNotFound(String),
+    #[error("Command not found: {0}")]
+    CommandNotFound(String),
+    #[error("Agent not found: {0}")]
+    AgentNotFound(String),
+    #[error("Provider not found: {0}")]
+    ProviderNotFound(String),
+    #[error("Form not found: {0}")]
+    FormNotFound(String),
+    #[error("Form already settled: {0}")]
+    FormSettled(String),
+    #[error("{message}")]
+    FormAnswer { id: String, message: String },
+    /// It does not fit what is there already.
+    #[error("{message}")]
+    Conflict { message: String, resource: String },
     #[error("Unsupported content-type: {0}")]
     ContentType(String),
     /// Our own fault. The client only gets a number that is also in the log.
@@ -48,6 +69,10 @@ impl From<tokio_rusqlite::Error<Error>> for Error {
     }
 }
 
+fn missing(tag: &str, field: &str, id: String, message: String) -> (StatusCode, Value) {
+    (StatusCode::NOT_FOUND, json!({"_tag": tag, field: id, "message": message}))
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let message = self.to_string();
@@ -56,14 +81,28 @@ impl IntoResponse for Error {
                 (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidRequestError", "message": message, "kind": kind}))
             }
             Self::Refused(_) => (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidRequestError", "message": message})),
-            Self::Cursor => (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidCursorError", "message": message})),
-            Self::SessionNotFound(id) => {
-                (StatusCode::NOT_FOUND, json!({"_tag": "SessionNotFoundError", "sessionID": id, "message": message}))
-            }
+            Self::Cursor(_) => (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidCursorError", "message": message})),
+            Self::SessionNotFound(id) => missing("SessionNotFoundError", "sessionID", id, message),
             Self::LocationNotFound(directory) => (
                 StatusCode::NOT_FOUND,
                 json!({"_tag": "LocationNotFoundError", "location": {"directory": directory}, "message": message}),
             ),
+            Self::PermissionNotFound(id) => missing("PermissionNotFoundError", "requestID", id, message),
+            Self::PermissionSavedNotFound(id) => missing("PermissionSavedNotFoundError", "id", id, message),
+            Self::ShellNotFound(id) => missing("ShellNotFoundError", "id", id, message),
+            Self::CommandNotFound(id) => missing("CommandNotFoundError", "command", id, message),
+            Self::AgentNotFound(id) => missing("AgentNotFoundError", "agentID", id, message),
+            Self::ProviderNotFound(id) => missing("ProviderNotFoundError", "providerID", id, message),
+            Self::FormNotFound(id) => missing("FormNotFoundError", "id", id, message),
+            Self::FormSettled(id) => {
+                (StatusCode::CONFLICT, json!({"_tag": "FormAlreadySettledError", "id": id, "message": message}))
+            }
+            Self::FormAnswer { id, .. } => {
+                (StatusCode::BAD_REQUEST, json!({"_tag": "FormInvalidAnswerError", "id": id, "message": message}))
+            }
+            Self::Conflict { resource, .. } => {
+                (StatusCode::CONFLICT, json!({"_tag": "ConflictError", "message": message, "resource": resource}))
+            }
             Self::ContentType(_) => return (StatusCode::UNSUPPORTED_MEDIA_TYPE, message).into_response(),
             Self::Internal(error) => {
                 let reference = format!("err_{:08x}", rand::random::<u32>());

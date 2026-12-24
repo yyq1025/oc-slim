@@ -1,7 +1,10 @@
 //! Sessions as records: making, reading, changing and deleting them.
 
-mod change;
-mod list;
+pub mod change;
+pub mod inbox;
+pub mod list;
+pub mod message;
+mod transcript;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +18,8 @@ use crate::db::Database;
 use crate::error::{Error, Result};
 use crate::id;
 use crate::project::{Location, Projects, relative};
-use change::{Change, Created, record};
+pub use change::Change;
+use change::{Created, record};
 pub use list::{Filter, Page, Paging};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,7 +50,7 @@ pub struct Model {
 
 impl Model {
     /// The same model with its variant spelled out.
-    fn full(self) -> Self {
+    pub fn full(self) -> Self {
         Self { variant: self.variant.or_else(|| Some("default".to_owned())), ..self }
     }
 }
@@ -58,14 +62,14 @@ pub struct Metadata(Map<String, Value>);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Permission.Ruleset")]
-pub struct Rules(Vec<Rule>);
+pub struct Rules(pub Vec<Rule>);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Permission.Rule")]
 pub struct Rule {
-    action: String,
-    resource: String,
-    effect: Effect,
+    pub action: String,
+    pub resource: String,
+    pub effect: Effect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -99,18 +103,18 @@ pub struct Session {
     pub location: Location,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tokens {
-    input: i64,
-    output: i64,
-    reasoning: i64,
-    cache: Cache,
+    pub input: i64,
+    pub output: i64,
+    pub reasoning: i64,
+    pub cache: Cache,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cache {
-    read: i64,
-    write: i64,
+    pub read: i64,
+    pub write: i64,
 }
 
 #[skip_serializing_none]
@@ -141,7 +145,7 @@ pub struct New {
 #[derive(Debug, Deserialize)]
 #[serde(rename = "object")]
 pub struct Update {
-    title: Option<String>,
+    pub title: Option<String>,
     metadata: Option<Metadata>,
     permissions: Option<Rules>,
     archived: Option<bool>,
@@ -215,14 +219,11 @@ impl Sessions {
     }
 
     pub async fn update(&self, id: String, update: Update) -> Result<()> {
-        if update.title.as_deref() == Some("") {
-            return Err(Error::Refused("Titles cannot be generated yet".to_owned()));
-        }
         let change = move |write: &mut crate::db::Write| {
             let archived = get(write, &id)?.time.archived.is_some();
             let archive = update.archived.filter(|wanted| *wanted != archived);
             let changes = [
-                update.title.map(|title| Change::Renamed { title }),
+                update.title.filter(|title| !title.is_empty()).map(|title| Change::Renamed { title }),
                 update.metadata.map(|metadata| Change::Metadata { metadata }),
                 update.permissions.map(|permissions| Change::Permissions { permissions }),
                 archive.map(|archive| if archive { Change::Archived {} } else { Change::Unarchived {} }),
@@ -266,6 +267,21 @@ impl Sessions {
         self.db.write(change).await
     }
 
+    /// The session and everything that was started from it.
+    pub async fn family(&self, id: &str) -> Result<Vec<String>> {
+        let mut family = vec![id.to_owned()];
+        self.db
+            .read(move |db| {
+                let mut done = 0;
+                while let Some(id) = family.get(done) {
+                    family.extend(children(db, id)?);
+                    done += 1;
+                }
+                Ok(family)
+            })
+            .await
+    }
+
     /// Deletes the session and everything that was started from it.
     pub async fn delete(&self, id: String) -> Result<()> {
         let change = move |write: &mut crate::db::Write| {
@@ -290,7 +306,7 @@ fn children(db: &Connection, id: &str) -> Result<Vec<String>> {
     Ok(statement.query_map([id], |row| row.get(0))?.collect::<Result<_, _>>()?)
 }
 
-fn get(db: &Connection, id: &str) -> Result<Session> {
+pub fn get(db: &Connection, id: &str) -> Result<Session> {
     find(db, id)?.ok_or_else(|| Error::SessionNotFound(id.to_owned()))
 }
 

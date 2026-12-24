@@ -1,6 +1,6 @@
 //! Reads the parts of a request and refuses what does not fit.
 
-use axum::extract::{FromRequest, FromRequestParts, Path, Request};
+use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use percent_encoding::percent_decode_str;
@@ -17,6 +17,13 @@ use std::sync::Arc;
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
+async fn parameter<S: Send + Sync>(parts: &mut Parts, state: &S, name: &str) -> Result<String, Error> {
+    let path = RawPathParams::from_request_parts(parts, state).await;
+    let path = path.map_err(|error| Error::Refused(error.body_text()))?;
+    let found = path.iter().find(|(key, _)| *key == name);
+    found.map(|(_, value)| value.to_owned()).ok_or_else(|| Error::Refused(format!("Missing {name}")))
+}
+
 /// The session ID in the path.
 pub struct Id(pub String);
 
@@ -29,11 +36,21 @@ impl<S: Send + Sync> FromRequestParts<S> for Id {
             #[serde(rename = "sessionID")]
             id: SessionId,
         }
-        let path = Path::<String>::from_request_parts(parts, state).await;
-        let Path(id) = path.map_err(|error| Error::Refused(error.body_text()))?;
+        let id = parameter(parts, state, "id").await?;
         let params: Params =
             read(json!({"sessionID": id})).map_err(|problem| Error::Input { problem, kind: "Params" })?;
         Ok(Self(params.id.0))
+    }
+}
+
+/// The ID of anything else in the path.
+pub struct Item(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Item {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Error> {
+        Ok(Self(parameter(parts, state, "item").await?))
     }
 }
 

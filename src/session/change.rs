@@ -5,14 +5,16 @@ use serde::Serialize;
 use serde_json::{Map, Value, json, to_value};
 use serde_with::skip_serializing_none;
 
-use super::{AgentId, Metadata, Model, Rules};
+use super::inbox::{self, Delivery, Item};
+use super::message::{Content, Native, Problem};
+use super::{AgentId, Metadata, Model, Rules, Tokens, get, transcript};
 use crate::db::Write;
 use crate::error::Result;
 use crate::event::Event;
 use crate::project::Location;
 
 #[skip_serializing_none]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", content = "data")]
 pub enum Change {
     #[serde(rename = "session.created")]
@@ -35,10 +37,187 @@ pub enum Change {
     Viewed { idle: i64 },
     #[serde(rename = "session.deleted")]
     Deleted {},
+
+    #[serde(rename = "session.inbox.enqueued")]
+    Enqueued {
+        #[serde(rename = "inboxID")]
+        id: String,
+        item: Item,
+    },
+    #[serde(rename = "session.inbox.delivered")]
+    Delivered {
+        #[serde(rename = "inboxID")]
+        id: String,
+    },
+    #[serde(rename = "session.inbox.cancelled")]
+    Cancelled {
+        #[serde(rename = "inboxID")]
+        id: String,
+    },
+    #[serde(rename = "session.inbox.delivery.changed")]
+    DeliveryChanged {
+        #[serde(rename = "inboxID")]
+        id: String,
+        delivery: Delivery,
+    },
+
+    /// The agent sets to work. Until one of the three ends below, the session counts as claimed.
+    #[serde(rename = "session.execution.started")]
+    Started {},
+    #[serde(rename = "session.execution.succeeded")]
+    Succeeded {},
+    #[serde(rename = "session.execution.failed")]
+    Failed { error: Problem },
+    #[serde(rename = "session.execution.interrupted")]
+    Interrupted { reason: Reason },
+
+    #[serde(rename = "session.instructions.updated")]
+    Instructions {
+        /// The new version of each instruction that changed.
+        delta: Map<String, Value>,
+        /// What the model is told about it. Nothing the first time, because then it is all in the system prompt.
+        text: Option<String>,
+        #[serde(skip)]
+        initial: bool,
+    },
+    #[serde(rename = "session.synthetic")]
+    Synthetic { text: String, description: Option<String>, metadata: Option<Value> },
+
+    #[serde(rename = "session.step.started")]
+    StepStarted {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        agent: String,
+        model: Model,
+        snapshot: Option<String>,
+        started: i64,
+    },
+    #[serde(rename = "session.step.first-token")]
+    FirstToken {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+    },
+    #[serde(rename = "session.step.streamed")]
+    Streamed {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+    },
+    #[serde(rename = "session.step.ended")]
+    StepEnded(Box<StepEnd>),
+    #[serde(rename = "session.step.failed")]
+    StepFailed(Box<StepEnd>),
+    #[serde(rename = "session.retry.scheduled")]
+    RetryScheduled {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        attempt: u32,
+        at: i64,
+        error: Problem,
+    },
+
+    #[serde(rename = "session.text.started")]
+    TextStarted {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+    },
+    #[serde(rename = "session.text.delta")]
+    TextDelta {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+        delta: String,
+    },
+    #[serde(rename = "session.text.ended")]
+    TextEnded {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+        text: String,
+        native: Option<Native>,
+    },
+    #[serde(rename = "session.reasoning.started")]
+    ReasoningStarted {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+        native: Option<Native>,
+    },
+    #[serde(rename = "session.reasoning.delta")]
+    ReasoningDelta {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+        delta: String,
+    },
+    #[serde(rename = "session.reasoning.ended")]
+    ReasoningEnded {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        ordinal: u32,
+        text: String,
+        native: Option<Native>,
+    },
+
+    #[serde(rename = "session.tool.input.started")]
+    ToolInputStarted {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        name: String,
+    },
+    #[serde(rename = "session.tool.input.ended")]
+    ToolInputEnded {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        text: String,
+    },
+    #[serde(rename = "session.tool.called")]
+    ToolCalled {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        input: Value,
+        executed: bool,
+        native: Option<Native>,
+    },
+    #[serde(rename = "session.tool.progress")]
+    ToolProgress {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        metadata: Native,
+    },
+    #[serde(rename = "session.tool.success")]
+    ToolSucceeded {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        content: Vec<Content>,
+        metadata: Option<Native>,
+        executed: bool,
+        native: Option<Native>,
+    },
+    #[serde(rename = "session.tool.failed")]
+    ToolFailed {
+        #[serde(rename = "assistantMessageID")]
+        message: String,
+        id: String,
+        error: Problem,
+        content: Option<Vec<Content>>,
+        metadata: Option<Native>,
+        executed: bool,
+        native: Option<Native>,
+    },
+
+    /// A request beside the conversation, such as the one for the title.
+    #[serde(rename = "session.usage.recorded")]
+    UsageRecorded { source: &'static str, cost: f64, tokens: Tokens },
 }
 
 #[skip_serializing_none]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Created {
     pub slug: String,
     pub version: &'static str,
@@ -55,17 +234,84 @@ pub struct Created {
     pub model: Option<Model>,
 }
 
+/// How one request to the model ended.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct StepEnd {
+    #[serde(rename = "assistantMessageID")]
+    pub message: String,
+    pub error: Option<Problem>,
+    pub finish: Option<String>,
+    #[serde(rename = "rawFinish")]
+    pub raw_finish: Option<String>,
+    pub cost: Option<f64>,
+    pub tokens: Option<Tokens>,
+    pub snapshot: Option<String>,
+    pub files: Option<Vec<String>>,
+}
+
+/// Who cut the work short.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reason {
+    User,
+    /// The server stops. The session keeps its claim, so that the next start continues the work.
+    Shutdown,
+}
+
+impl Change {
+    /// The version of a stored event. What is only passed on while it happens has none.
+    fn version(&self) -> Option<u32> {
+        match self {
+            Self::TextDelta { .. } | Self::ReasoningDelta { .. } | Self::ToolProgress { .. } => None,
+            Self::Deleted {} | Self::Instructions { .. } | Self::ToolSucceeded { .. } | Self::ToolFailed { .. } => {
+                Some(2)
+            }
+            _ => Some(1),
+        }
+    }
+
+    /// Whether the event names the folder of the session. What concerns only the work as a whole does not.
+    pub fn is_placed(&self) -> bool {
+        !matches!(
+            self,
+            Self::Started {}
+                | Self::Succeeded {}
+                | Self::Failed { .. }
+                | Self::Interrupted { .. }
+                | Self::Cancelled { .. }
+                | Self::DeliveryChanged { .. }
+        )
+    }
+
+    fn event(&self, session: &str) -> Result<Event> {
+        let mut body = to_value(self)?;
+        let mut data = Map::from_iter([("sessionID".to_owned(), Value::from(session))]);
+        if let Value::Object(fields) = body["data"].take() {
+            data.extend(fields);
+        }
+        let metadata = match self {
+            Self::Instructions { initial: true, .. } => Some(json!({"instructions": {"initial": true}})),
+            _ => None,
+        };
+        Ok(Event { metadata, ..Event::new(body["type"].as_str().unwrap_or_default(), data.into()) })
+    }
+}
+
 /// Announces `change` and stores what follows from it.
 pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: Change) -> Result<()> {
-    let version = if matches!(change, Change::Deleted {}) { 2 } else { 1 };
-    let mut body = to_value(&change)?;
-    let mut data = Map::from_iter([("sessionID".to_owned(), Value::from(id))]);
-    if let Value::Object(fields) = body["data"].take() {
-        data.extend(fields);
-    }
-    let event = Event { location, ..Event::new(body["type"].as_str().unwrap_or_default(), data.into()) };
+    let event = Event { location, ..change.event(id)? };
+    let Some(version) = change.version() else {
+        write.announce(event);
+        return Ok(());
+    };
     let (event_id, now) = (event.id.clone(), event.created);
-    let seq = write.record(id, version, event)?;
+    let seq = match change {
+        // Clients see the new sum instead.
+        Change::UsageRecorded { .. } => write.number(id)?,
+        _ => write.record(id, version, event)?,
+    };
+    let line = transcript::Line { session: id, id: event_id.replacen("evt", "msg", 1), seq, now };
 
     match change {
         Change::Created(new) => {
@@ -97,13 +343,11 @@ pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: C
         Change::Unarchived {} => set(write, id, "time_archived", None::<i64>, now)?,
         Change::Agent { agent, previous } => {
             set(write, id, "agent", &agent.0, now)?;
-            let data = json!({"agent": agent, "previous": previous});
-            add_message(write, id, "agent-switched", &event_id, seq, now, data)?;
+            line.add(write, "agent-switched", json!({"agent": agent, "previous": previous}))?;
         }
         Change::Model { model, previous } => {
             set(write, id, "model", to_value(&model)?, now)?;
-            let data = json!({"model": model, "previous": previous});
-            add_message(write, id, "model-switched", &event_id, seq, now, data)?;
+            line.add(write, "model-switched", json!({"model": model, "previous": previous}))?;
         }
         Change::Viewed { idle } => {
             write.execute("UPDATE session_v2 SET time_viewed = ?2 WHERE id = ?1", params![id, idle])?;
@@ -112,6 +356,82 @@ pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: C
             write.execute("DELETE FROM session_v2 WHERE id = ?1", [id])?;
             write.execute("DELETE FROM event_sequence WHERE aggregate_id = ?1", [id])?;
         }
+
+        Change::Enqueued { id: item_id, item } => {
+            inbox::add(write, id, &item_id, &item, seq, now)?;
+            touch(write, id, now)?;
+        }
+        Change::Delivered { id: item_id } => {
+            if let Some(waiting) = inbox::find(write, &item_id)? {
+                inbox::remove(write, &item_id)?;
+                transcript::Line { id: item_id, ..line }.add(write, &waiting.item.kind, waiting.item.payload)?;
+            }
+        }
+        Change::Cancelled { id } => inbox::remove(write, &id)?,
+        Change::DeliveryChanged { id, delivery } => inbox::deliver_as(write, &id, delivery)?,
+
+        Change::Started {} => {
+            write
+                .execute("UPDATE session_v2 SET time_busy = ?2, time_suspended = ?2 WHERE id = ?1", params![id, now])?;
+        }
+        Change::Succeeded {} => rest(write, &line, "succeeded", None)?,
+        Change::Failed { error } => rest(write, &line, "failed", Some(error))?,
+        Change::Interrupted { reason: Reason::User } => rest(write, &line, "interrupted", None)?,
+        Change::Interrupted { reason: Reason::Shutdown } => line.forget_retry(write)?,
+
+        Change::Instructions { delta, text, .. } => {
+            if let Some(text) = text {
+                line.add(write, "system", instructions_notice(&text, &delta))?;
+            }
+            write
+                .prepare_cached(
+                    "INSERT INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values)
+                     VALUES (?1, ?2, ?2, ?3, ?3) ON CONFLICT (session_id) DO UPDATE
+                     SET through_seq = ?2, current_values = json_patch(current_values, ?3)",
+                )?
+                .execute(params![id, seq, patch(delta)])?;
+        }
+        Change::Synthetic { text, description, metadata } => {
+            line.add(write, "synthetic", json!({"text": text, "description": description, "metadata": metadata}))?;
+        }
+
+        Change::StepStarted { message, agent, model, snapshot, started } => {
+            line.step_started(write, message, agent, model, snapshot, started)?;
+            touch(write, id, now)?;
+        }
+        Change::FirstToken { message } => {
+            line.answer(write, &message, |answer| answer.time.first_token = Some(now))?;
+        }
+        Change::Streamed { message } => line.answer(write, &message, |answer| answer.time.streamed = Some(now))?,
+        Change::StepEnded(end) | Change::StepFailed(end) => {
+            let usage = end.cost.zip(end.tokens.clone());
+            line.step_ended(write, *end)?;
+            touch(write, id, now)?;
+            if let Some((cost, tokens)) = usage {
+                spend(write, id, cost, &tokens)?;
+            }
+        }
+        Change::RetryScheduled { message, attempt, at, error } => line.retry(write, &message, attempt, at, error)?,
+
+        Change::TextStarted { message, .. } => line.text_started(write, &message)?,
+        Change::TextEnded { message, text, native, .. } => line.text_ended(write, &message, text, native)?,
+        Change::ReasoningStarted { message, native, .. } => line.reasoning_started(write, &message, native)?,
+        Change::ReasoningEnded { message, text, native, .. } => line.reasoning_ended(write, &message, text, native)?,
+        Change::ToolInputStarted { message, id, name } => line.input_started(write, &message, id, name)?,
+        Change::ToolInputEnded { message, id, text } => line.input_ended(write, &message, &id, text)?,
+        Change::ToolCalled { message, id, input, executed, native } => {
+            line.called(write, &message, &id, input, executed, native)?;
+        }
+        Change::ToolSucceeded { message, id, content, metadata, executed, native } => {
+            line.settled(write, &message, &id, executed, native, Ok((content, metadata)))?;
+        }
+        Change::ToolFailed { message, id, error, content, metadata, executed, native } => {
+            line.settled(write, &message, &id, executed, native, Err((error, content, metadata)))?;
+        }
+
+        Change::UsageRecorded { cost, tokens, .. } => spend(write, id, cost, &tokens)?,
+
+        Change::TextDelta { .. } | Change::ReasoningDelta { .. } | Change::ToolProgress { .. } => {}
     }
     Ok(())
 }
@@ -124,26 +444,52 @@ fn set(write: &Write, id: &str, field: &str, value: impl rusqlite::ToSql, now: i
     Ok(())
 }
 
-/// A line in the conversation that comes from an event and takes over its ID.
-fn add_message(
-    write: &Write,
-    session: &str,
-    kind: &str,
-    event: &str,
-    seq: i64,
-    now: i64,
-    mut data: Value,
-) -> Result<()> {
-    if let Some(fields) = data.as_object_mut() {
-        fields.retain(|_, value| !value.is_null());
-        fields.shift_insert(0, "time".to_owned(), json!({"created": now}));
-    }
+fn touch(write: &Write, id: &str, now: i64) -> Result<()> {
+    write.prepare_cached("UPDATE session_v2 SET time_updated = ?2 WHERE id = ?1")?.execute(params![id, now])?;
+    Ok(())
+}
+
+/// The work is over, one way or the other.
+fn rest(write: &Write, line: &transcript::Line, outcome: &str, error: Option<Problem>) -> Result<()> {
+    line.settle_answer(write, error.as_ref())?;
+    line.add(write, "idle", json!({"outcome": outcome, "error": error}))?;
+    // Clients compare the time of rest with the time the user last looked, so it must always move on.
     write.execute(
-        "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
-        params![event.replacen("evt", "msg", 1), session, kind, seq, now, data],
+        "UPDATE session_v2 SET idle_outcome = ?2, time_idle = MAX(?3, COALESCE(time_idle + 1, ?3)),
+                time_busy = CASE WHEN time_busy > COALESCE(time_idle, -1) THEN time_busy
+                                 ELSE MIN(COALESCE(time_busy, ?3), ?3) END,
+                time_suspended = NULL, resume_attempts = 0 WHERE id = ?1",
+        params![line.session, outcome, line.now],
     )?;
     Ok(())
+}
+
+/// Adds to what the session has cost and tells the new sum.
+fn spend(write: &mut Write, id: &str, cost: f64, tokens: &Tokens) -> Result<()> {
+    write.execute(
+        "UPDATE session_v2 SET cost = cost + ?2, tokens_input = tokens_input + ?3, tokens_output = tokens_output + ?4,
+                tokens_reasoning = tokens_reasoning + ?5, tokens_cache_read = tokens_cache_read + ?6,
+                tokens_cache_write = tokens_cache_write + ?7 WHERE id = ?1",
+        params![id, cost, tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write],
+    )?;
+    let session = get(write, id)?;
+    let sum = json!({"sessionID": id, "cost": session.cost, "tokens": session.tokens});
+    write.announce(Event::new("session.usage.updated", sum));
+    Ok(())
+}
+
+fn instructions_notice(text: &str, delta: &Map<String, Value>) -> Value {
+    let sources: Vec<_> = delta.keys().cloned().collect();
+    json!({
+        "text": text,
+        "description": format!("Instructions updated: {}", sources.join(", ")),
+        "metadata": {"notice": "instructions", "instructionSources": sources, "instructionDelta": delta},
+    })
+}
+
+/// In an event an instruction that is gone says "removed"; for `json_patch` it has to be null.
+fn patch(delta: Map<String, Value>) -> Value {
+    delta.into_iter().map(|(key, hash)| (key, if hash == "removed" { Value::Null } else { hash })).collect()
 }
 
 fn column(value: &Option<impl Serialize>) -> Result<Option<Value>> {

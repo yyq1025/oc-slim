@@ -8,15 +8,24 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+async-trait = "0.1.92"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 clap = { version = "4.6", features = ["derive"] }
 etcetera = "0.11"
 futures-util = "0.3"
 gethostname = "1.1"
+globset = "0.4.22"
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
 indexmap = { version = "2", features = ["serde"] }
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json", "serde"] }
+nix = { version = "0.32.0", features = ["signal"] }
 notify-debouncer-mini = "0.8"
+opencode-ai = "0.1.1"
 percent-encoding = "2.3"
 petname = "3.2"
 rand = "0.10"
@@ -27,16 +36,21 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_with = { version = "3.25", default-features = false, features = ["macros"] }
 sha1 = "0.11"
 sha2 = "0.11"
+similar = "3.3.0"
+strsim = "0.11.1"
 subtle = "2.6"
 thiserror = "2"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time", "sync", "fs"] }
 tokio-rusqlite = "0.11"
 tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["rt"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+unicode-normalization = "0.1.26"
 url = "2.5"
 uuid = { version = "1", features = ["serde", "v4"] }
 

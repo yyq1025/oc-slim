@@ -17,6 +17,8 @@ pub struct Event {
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
     pub data: Value,
     /// Only for events that belong to a stored change.
@@ -34,7 +36,15 @@ pub struct Durable {
 
 impl Event {
     pub fn new(kind: impl Into<String>, data: Value) -> Self {
-        Self { id: id::ascending("evt"), created: id::now(), kind: kind.into(), location: None, data, durable: None }
+        Self {
+            id: id::ascending("evt"),
+            created: id::now(),
+            kind: kind.into(),
+            metadata: None,
+            location: None,
+            data,
+            durable: None,
+        }
     }
 
     pub fn at(self, location: Location) -> Self {

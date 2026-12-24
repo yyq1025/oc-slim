@@ -89,8 +89,9 @@ impl Cursor {
     }
 
     fn decode(text: &str) -> Result<Self> {
-        let json = BASE64_URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')).map_err(|_| Error::Cursor)?;
-        serde_json::from_slice(&json).map_err(|_| Error::Cursor)
+        let json =
+            BASE64_URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')).map_err(|_| Error::Cursor("Invalid cursor"))?;
+        serde_json::from_slice(&json).map_err(|_| Error::Cursor("Invalid cursor"))
     }
 }
 
@@ -171,13 +172,32 @@ impl Conditions {
 }
 
 /// A whole number above zero. An empty text counts as zero.
-fn positive<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Error> {
+/// A whole number greater than 0.
+pub fn positive<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Error> {
+    match natural(input)? {
+        Some(0) => Err(serde::de::Error::custom("Expected a value greater than 0")),
+        number => Ok(number),
+    }
+}
+
+/// The same, but only up to 200 and in other words. This is what the list of messages takes.
+pub fn up_to_200<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Error> {
+    let refuse = |what| Err(serde::de::Error::custom(format!("Expected a value {what}")));
+    match natural(input)? {
+        Some(0) => refuse("greater than or equal to 1"),
+        Some(201..) => refuse("less than or equal to 200"),
+        number => Ok(number),
+    }
+}
+
+/// A whole number that is not negative.
+pub fn natural<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Error> {
     use serde::de::Error;
     let text = String::deserialize(input)?;
     let number = if text.trim().is_empty() { Some(0.0) } else { text.trim().parse::<f64>().ok() };
     match number.filter(|number| number.fract() == 0.0 && number.abs() < 2f64.powi(53)) {
         None => Err(D::Error::custom("Expected an integer")),
-        Some(number) if number <= 0.0 => Err(D::Error::custom("Expected a value greater than 0")),
+        Some(number) if number < 0.0 => Err(D::Error::custom("Expected a value greater than 0")),
         Some(number) => Ok(Some(number as i64)),
     }
 }

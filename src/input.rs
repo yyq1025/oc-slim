@@ -66,6 +66,20 @@ impl Mismatch {
         self
     }
 
+    /// The place and the problem in one line, as a model reads it best.
+    pub fn as_line(&self) -> String {
+        let steps = self.path.iter().rev().map(|step| match step {
+            Step::Key(key) => format!(".{key}"),
+            Step::Index(index) => format!("[{index}]"),
+        });
+        let path: String = steps.collect();
+        let problem = Self { path: vec![], nullable: false, ..self.clone() }.to_string();
+        match path.trim_start_matches('.') {
+            "" => format!("- {problem}"),
+            path => format!("- {path}: {problem}"),
+        }
+    }
+
     fn or_null(self) -> Self {
         Self { nullable: self.nullable || self.path.is_empty(), ..self }
     }

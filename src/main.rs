@@ -1,14 +1,22 @@
+mod agent;
 mod config;
 mod db;
 mod error;
 mod event;
+mod form;
 mod git;
 mod http;
 mod id;
 mod input;
+mod model;
 mod paths;
+mod permission;
 mod project;
+mod run;
 mod session;
+mod shell;
+mod snapshot;
+mod tool;
 
 use std::env;
 use std::net::IpAddr;
@@ -53,10 +61,6 @@ async fn main() -> Result<()> {
     let options = Options::parse();
     let level = EnvFilter::try_from_env("OC_SLIM_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt().with_env_filter(level).with_writer(std::io::stderr).init();
-    if options.resume {
-        tracing::debug!("there is nothing to continue until the agent is there");
-    }
-
     let paths = Paths::from_env()?;
     std::fs::create_dir_all(&paths.tmp)?;
     let given = setting("SERVER_PASSWORD");
@@ -67,23 +71,30 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind((options.hostname, options.port)).await.context("cannot listen")?;
     let address = format!("http://{}", listener.local_addr()?);
     let stop = CancellationToken::new();
+    let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
+    let engine = run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), projects.clone());
     let app = App {
         password,
         here: env::current_dir()?,
         tmp: paths.tmp.clone(),
         address: address.clone(),
-        config: Config::new(paths, projects.clone(), bus.clone())?,
+        config,
+        engine: engine.clone(),
         bus,
         sessions: Sessions::new(db.clone(), projects),
         stop: stop.clone(),
     };
+
+    if options.resume {
+        engine.resume().await.context("cannot continue the last work")?;
+    }
 
     println!("server listening on {address}");
     if given.is_none() {
         println!("server password {}", app.password);
     }
     let mut terminate = signal(SignalKind::terminate())?;
-    tokio::spawn({
+    let farewell = tokio::spawn({
         let stop = stop.clone();
         async move {
             tokio::select! {
@@ -91,6 +102,7 @@ async fn main() -> Result<()> {
                 _ = tokio::signal::ctrl_c() => {}
             }
             stop.cancel();
+            engine.close().await;
         }
     });
     let serve =
@@ -102,6 +114,9 @@ async fn main() -> Result<()> {
     tokio::select! {
         result = serve => result?,
         () = late => tracing::warn!("some requests did not finish in time"),
+    }
+    if stop.is_cancelled() {
+        farewell.await?;
     }
     db.close().await;
     Ok(())

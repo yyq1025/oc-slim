@@ -1,0 +1,675 @@
+//! One request to the model and the tools it calls.
+
+use std::pin::Pin;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use futures_util::future::Future;
+use futures_util::stream::FuturesUnordered;
+use indexmap::IndexMap;
+use opencode_ai as ai;
+use opencode_ai::StreamEvent;
+use serde_json::json;
+use tokio::time::{Instant, sleep, sleep_until};
+use tokio_util::sync::CancellationToken;
+
+use super::{End, MAX_NUDGES, SILENT, TOO_LONG, Turn, instructions, request};
+use crate::error::Result;
+use crate::id;
+use crate::model::Chosen;
+use crate::model::failure::{Patience, problem};
+use crate::session::change::StepEnd;
+use crate::session::message::{self, Content, Native, Problem};
+use crate::session::{Change, Tokens};
+use crate::tool::{Call, Definition, Failure, Output};
+
+/// Small pieces of text are collected for this long before they are passed on.
+const PACE: Duration = Duration::from_millis(100);
+/// How much of a broken tool call the model gets to see again.
+const EXCERPT: usize = 2048;
+
+/// What to do after an answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Outcome {
+    /// The model has to see what its tools did.
+    GoOn,
+    Done,
+}
+
+/// How often in a row the model had to be pushed to go on.
+#[derive(Debug, Default)]
+pub struct Nudges {
+    cut_off: u32,
+    silent: u32,
+}
+
+/// How a single try went.
+enum Try {
+    Answered {
+        reason: ai::FinishReason,
+        called: bool,
+        visible: bool,
+    },
+    /// It failed in a way that may pass. A try that told nothing yet leaves its message for the next one.
+    Again {
+        error: ai::AiError,
+        message: Option<String>,
+    },
+}
+
+pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcome, End> {
+    let unavailable =
+        |missing: crate::model::Missing| End::Failed(Problem::new("provider.no-route", missing.to_string()));
+    let wanted = turn.session.model.as_ref().or(turn.agent.model.as_ref());
+    let model = turn.catalog.choose(wanted).map_err(unavailable)?;
+    let tools = turn.engine.definitions(turn);
+    let last = turn.agent.steps.is_some_and(|steps| number >= steps);
+    let mut patience = Patience::default();
+    let mut message = None;
+    let (reason, called, visible) = loop {
+        let session = turn.log.session.clone();
+        let read =
+            turn.engine.db.read(move |db| Ok((instructions::system(db, &session)?, message::history(db, &session)?)));
+        let (system, history) = read.await?;
+        let request = request::build(turn, &model, &tools, &system, &history, last);
+        match attempt(turn, &model, &tools, request, message.take(), last).await? {
+            Try::Answered { reason, called, visible } => break (reason, called, visible),
+            Try::Again { error, message: same } => {
+                let id = match &same {
+                    Some(id) => id.clone(),
+                    None => latest(turn).await?,
+                };
+                let Some(wait) = patience.wait(&error) else {
+                    return fail(turn, id, problem(&error), same.is_some()).await;
+                };
+                let at = id::now() + wait.as_millis() as i64;
+                let scheduled = Change::RetryScheduled {
+                    message: id.clone(),
+                    attempt: patience.attempt(),
+                    at,
+                    error: problem(&error),
+                };
+                turn.log.tell(scheduled).await?;
+                tokio::select! {
+                    () = sleep(wait) => {}
+                    () = turn.stop.cancelled() => {
+                        let error = Some(Problem::aborted("Step interrupted"));
+                        turn.log.tell(Change::StepFailed(Box::new(StepEnd { message: id, error, ..StepEnd::default() }))).await?;
+                        return Err(End::Interrupted);
+                    }
+                }
+                message = same;
+            }
+        }
+    };
+    if called && !last {
+        *nudges = Nudges::default();
+        return Ok(Outcome::GoOn);
+    }
+    let (count, text, error) = match reason {
+        ai::FinishReason::Length => (
+            &mut nudges.cut_off,
+            TOO_LONG,
+            Problem::new("output-limit", "Response still truncated after two output token limit continuations"),
+        ),
+        ai::FinishReason::Stop if !visible => (
+            &mut nudges.silent,
+            SILENT,
+            Problem::new("empty-response", "Response remained empty after two continuations"),
+        ),
+        _ => return Ok(Outcome::Done),
+    };
+    *count += 1;
+    if *count > MAX_NUDGES {
+        return Err(End::Failed(error));
+    }
+    turn.log.tell(Change::Synthetic { text: text.to_owned(), description: None, metadata: None }).await?;
+    Ok(Outcome::GoOn)
+}
+
+async fn latest(turn: &Turn) -> Result<String> {
+    let session = turn.log.session.clone();
+    let found = turn.engine.db.read(move |db| message::latest_assistant(db, &session)).await?;
+    Ok(found.map(|(id, _)| id).unwrap_or_default())
+}
+
+/// Gives up. A message that is still open is closed first.
+async fn fail(turn: &Turn, message: String, error: Problem, open: bool) -> Result<Outcome, End> {
+    if open {
+        let end = StepEnd { message, error: Some(error.clone()), ..StepEnd::default() };
+        turn.log.tell(Change::StepFailed(Box::new(end))).await?;
+    }
+    Err(End::Failed(error))
+}
+
+type Settled = (String, Result<Output, Failure>);
+type Work<'a> = FuturesUnordered<Pin<Box<dyn Future<Output = Settled> + Send + 'a>>>;
+
+/// A piece of the answer that is still being written.
+struct Block {
+    ordinal: u32,
+    text: String,
+}
+
+/// The answer as it comes in.
+struct Answer<'a> {
+    turn: &'a Turn,
+    model: &'a Chosen,
+    message: String,
+    started: bool,
+    first_token: bool,
+    texts: IndexMap<String, Block>,
+    thoughts: IndexMap<String, Block>,
+    counts: (u32, u32),
+    /// Tool calls the model is still writing: the arguments so far, and whether they are told to be complete.
+    inputs: IndexMap<String, (String, bool)>,
+    /// Text that is collected but not passed on yet.
+    pending: Option<Change>,
+    flushed: Option<Instant>,
+    called: bool,
+    visible: bool,
+    finish: Option<ai::FinishDetails>,
+    usage: Option<ai::Usage>,
+}
+
+async fn attempt(
+    turn: &Turn,
+    model: &Chosen,
+    tools: &[Definition],
+    request: ai::Request,
+    message: Option<String>,
+    last: bool,
+) -> Result<Try, End> {
+    // Tools that run together stop together.
+    let stop = turn.stop.child_token();
+    let store = turn.repository.as_ref().map(|repository| turn.engine.snapshots.store(&turn.project.id, repository));
+    let store = store.filter(|_| turn.takes_snapshots());
+    let snapshot = async {
+        match &store {
+            Some(store) => turn.engine.snapshots.take(store).await,
+            None => None,
+        }
+    };
+    let started = id::now();
+    let first = async {
+        let mut stream = turn.engine.client.stream(request).await?;
+        let first = stream.next().await.transpose()?;
+        Ok::<_, ai::AiError>((stream, first))
+    };
+    let both = async { tokio::join!(first, snapshot) };
+    let (first, start) = tokio::select! {
+        biased;
+        () = stop.cancelled() => return Err(End::Interrupted),
+        both = both => both,
+    };
+
+    let mut answer = Answer {
+        turn,
+        model,
+        message: message.unwrap_or_else(|| id::ascending("msg")),
+        started: false,
+        first_token: false,
+        texts: IndexMap::new(),
+        thoughts: IndexMap::new(),
+        counts: (0, 0),
+        inputs: IndexMap::new(),
+        pending: None,
+        flushed: None,
+        called: false,
+        visible: false,
+        finish: None,
+        usage: None,
+    };
+    let begun = Change::StepStarted {
+        message: answer.message.clone(),
+        agent: turn.agent.id.clone(),
+        model: model.reference.clone(),
+        snapshot: start.clone(),
+        started,
+    };
+    turn.log.tell(begun).await?;
+    answer.started = true;
+
+    let mut work: Work = FuturesUnordered::new();
+    let mut failure = None;
+    let mut declined = false;
+    match first {
+        Err(error) => failure = Some(error),
+        Ok((mut stream, first)) => {
+            let mut next = first;
+            loop {
+                if let Some(event) = next.take()
+                    && let Some(call) = answer.take(event).await?
+                {
+                    answer.called = true;
+                    start_tool(turn, tools, &answer.message, call, &stop, last, &work);
+                }
+                let flush = answer.pending.is_some().then(|| answer.flushed.map_or_else(Instant::now, |at| at + PACE));
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => break,
+                    // What has arrived already comes first, so that a quick tool does not overtake the answer.
+                    event = stream.next() => match event {
+                        Some(Ok(event)) => next = Some(event),
+                        Some(Err(error)) => {
+                            failure = Some(error);
+                            break;
+                        }
+                        None => break,
+                    },
+                    Some(settled) = work.next(), if !work.is_empty() => {
+                        declined |= settle(turn, &answer.message, settled, &stop).await?;
+                    }
+                    () = sleep_until(flush.unwrap_or_else(Instant::now)), if flush.is_some() => answer.flush().await?,
+                }
+            }
+        }
+    }
+    let interrupted = stop.is_cancelled();
+    if failure.is_none() || answer.first_token {
+        answer.close().await?;
+        turn.log.tell(Change::Streamed { message: answer.message.clone() }).await?;
+    }
+    while let Some(settled) = work.next().await {
+        declined |= settle(turn, &answer.message, settled, &stop).await?;
+    }
+    answer.abandon(interrupted || stop.is_cancelled()).await?;
+
+    let interrupted = declined || turn.stop.is_cancelled();
+    if let Some(error) = failure.take_if(|error| !interrupted && error.is_retryable() && !answer.first_token) {
+        return Ok(Try::Again { error, message: Some(answer.message) });
+    }
+    let reason = answer.finish.as_ref().map(|finish| finish.reason);
+    let error = match &failure {
+        _ if interrupted => Some(Problem::aborted("Step interrupted")),
+        Some(error) => Some(problem(error)),
+        None if matches!(reason, None | Some(ai::FinishReason::Unknown | ai::FinishReason::Error)) => {
+            let text = "The provider response ended with an unknown finish reason.";
+            Some(Problem::new("provider.invalid-output", text))
+        }
+        None if reason == Some(ai::FinishReason::ContentFilter) => {
+            Some(Problem::new("provider.content-filter", "The provider blocked the response."))
+        }
+        None => None,
+    };
+    let end = match &store {
+        Some(store) => turn.engine.snapshots.take(store).await,
+        None => None,
+    };
+    let files = match (&store, &start, &end) {
+        (Some(store), Some(start), Some(end)) => Some(store.changed(start, end).await),
+        _ => None,
+    };
+    let bill = answer.usage.as_ref().map(|usage| model.bill(Some(usage)));
+    let (tokens, cost): (Option<Tokens>, Option<f64>) = bill.unzip();
+    let finish = answer.finish.as_ref();
+    let end = StepEnd {
+        message: answer.message.clone(),
+        finish: error.is_none().then(|| finish.map(|finish| name(finish.reason).to_owned())).flatten(),
+        raw_finish: finish.and_then(|finish| finish.raw.clone()),
+        error: error.clone(),
+        cost,
+        tokens,
+        snapshot: end,
+        files,
+    };
+    let change = if error.is_some() { Change::StepFailed(Box::new(end)) } else { Change::StepEnded(Box::new(end)) };
+    turn.log.tell(change).await?;
+    match (error, failure) {
+        _ if interrupted => Err(End::Interrupted),
+        (_, Some(error)) if error.is_retryable() => Ok(Try::Again { error, message: None }),
+        (Some(error), _) => Err(End::Failed(error)),
+        (None, _) => Ok(Try::Answered {
+            reason: reason.unwrap_or(ai::FinishReason::Stop),
+            called: answer.called,
+            visible: answer.visible,
+        }),
+    }
+}
+
+fn name(reason: ai::FinishReason) -> &'static str {
+    match reason {
+        ai::FinishReason::Stop => "stop",
+        ai::FinishReason::Length => "length",
+        ai::FinishReason::ToolCalls => "tool-calls",
+        ai::FinishReason::ContentFilter => "content-filter",
+        ai::FinishReason::Error => "error",
+        _ => "unknown",
+    }
+}
+
+/// Starts a tool. The provider has run its own tools already.
+fn start_tool<'a>(
+    turn: &'a Turn,
+    tools: &[Definition],
+    message: &str,
+    event: ai::ToolCallEvent,
+    stop: &CancellationToken,
+    last: bool,
+    work: &Work<'a>,
+) {
+    let ai::ToolCallEvent { id, name, input, provider_executed, .. } = event;
+    if provider_executed == Some(true) {
+        return;
+    }
+    let refusal = if last {
+        Some("Tools are disabled on the last step.".to_owned())
+    } else if !tools.iter().any(|tool| tool.name == name) {
+        Some(format!(
+            "No tool named \"{name}\" is currently available. Please use a tool from the available tool list."
+        ))
+    } else {
+        None
+    };
+    if let Some(text) = refusal {
+        return work.push(Box::pin(async move { (id, Err(Failure::new(text))) }));
+    }
+    let call = Call::new(turn, message.to_owned(), id.clone(), stop.clone());
+    work.push(Box::pin(async move { (id, turn.engine.tools.run(&name, &call, input).await) }));
+}
+
+impl Answer<'_> {
+    async fn tell(&self, change: Change) -> Result<()> {
+        self.turn.log.tell(change).await
+    }
+
+    /// Passes on what was collected.
+    async fn flush(&mut self) -> Result<()> {
+        if let Some(pending) = self.pending.take() {
+            self.flushed = Some(Instant::now());
+            self.tell(pending).await?;
+        }
+        Ok(())
+    }
+
+    /// Collects a piece of text. The first piece goes out at once.
+    async fn collect(&mut self, change: Change) -> Result<()> {
+        let joined = match (&mut self.pending, &change) {
+            (Some(Change::TextDelta { ordinal, delta, .. }), Change::TextDelta { ordinal: same, delta: more, .. })
+            | (
+                Some(Change::ReasoningDelta { ordinal, delta, .. }),
+                Change::ReasoningDelta { ordinal: same, delta: more, .. },
+            ) if ordinal == same => {
+                delta.push_str(more);
+                true
+            }
+            _ => false,
+        };
+        if !joined {
+            self.flush().await?;
+            self.pending = Some(change);
+        }
+        if self.flushed.is_none_or(|at| at.elapsed() >= PACE) {
+            self.flush().await?;
+        }
+        Ok(())
+    }
+
+    fn native(&self, native: Option<ai::NativeMetadata>) -> Option<Native> {
+        native?.remove(self.model.handle.metadata_key()).filter(|native| !native.is_empty())
+    }
+
+    /// Writes down a piece of the answer. Returns a tool call once it is complete.
+    async fn take(&mut self, event: StreamEvent) -> Result<Option<ai::ToolCallEvent>> {
+        let message = self.message.clone();
+        let is_answer = !matches!(
+            event,
+            StreamEvent::StepStart(_) | StreamEvent::StepFinish(_) | StreamEvent::Finish(_) | StreamEvent::Raw(_)
+        );
+        if is_answer && !self.first_token {
+            self.first_token = true;
+            self.tell(Change::FirstToken { message: message.clone() }).await?;
+        }
+        match event {
+            StreamEvent::TextStart(start) => self.text(&start.id).await?,
+            StreamEvent::TextDelta(piece) => {
+                self.text(&piece.id).await?;
+                self.visible |= !piece.text.trim().is_empty();
+                let block = &mut self.texts[&piece.id];
+                block.text.push_str(&piece.text);
+                let ordinal = block.ordinal;
+                self.collect(Change::TextDelta { message, ordinal, delta: piece.text }).await?;
+            }
+            StreamEvent::TextEnd(end) => {
+                let native = self.native(end.native);
+                self.end_text(&end.id, end.text, native).await?;
+            }
+            StreamEvent::ReasoningStart(start) => {
+                let native = self.native(start.native);
+                self.thought(&start.id, native).await?;
+            }
+            StreamEvent::ReasoningDelta(piece) => {
+                self.thought(&piece.id, None).await?;
+                let block = &mut self.thoughts[&piece.id];
+                block.text.push_str(&piece.text);
+                let ordinal = block.ordinal;
+                self.collect(Change::ReasoningDelta { message, ordinal, delta: piece.text }).await?;
+            }
+            StreamEvent::ReasoningEnd(end) => {
+                let native = self.native(end.native);
+                self.end_thought(&end.id, end.text, native).await?;
+            }
+            StreamEvent::ToolInputStart(start) => self.input(&start.id, &start.name).await?,
+            StreamEvent::ToolInputDelta(piece) => {
+                self.input(&piece.id, &piece.name).await?;
+                self.inputs[&piece.id].0.push_str(&piece.text);
+            }
+            StreamEvent::ToolInputEnd(end) => self.end_input(&end.id, None).await?,
+            StreamEvent::ToolInputError(broken) => {
+                self.input(&broken.id, &broken.name).await?;
+                self.end_input(&broken.id, Some(&broken.raw)).await?;
+                self.inputs.shift_remove(&broken.id);
+                self.called = true;
+                let text = "The tool input could not be parsed as JSON, so the call was not executed. Reissue the \
+                            call with valid JSON arguments.";
+                let error = Problem::new("tool.input-json", format!("{text}{}", excerpt(&broken.raw)));
+                self.fail_input(broken.id, error).await?;
+            }
+            StreamEvent::ToolCall(mut call) => {
+                self.visible = true;
+                self.input(&call.id, &call.name).await?;
+                self.end_input(&call.id, Some(&call.input.to_string())).await?;
+                self.inputs.shift_remove(&call.id);
+                if !call.input.is_object() {
+                    call.input = json!({"value": call.input});
+                }
+                let change = Change::ToolCalled {
+                    message,
+                    id: call.id.clone(),
+                    input: call.input.clone(),
+                    executed: call.provider_executed == Some(true),
+                    native: self.native(call.native.take()),
+                };
+                self.tell(change).await?;
+                return Ok(Some(call));
+            }
+            StreamEvent::ToolResult(result) => {
+                let native = self.native(result.native);
+                let (id, executed) = (result.id, true);
+                self.tell(match result.result {
+                    ai::ToolResultValue::Error { value, .. } => {
+                        let error = Problem::new("tool.execution", value);
+                        Change::ToolFailed { message, id, error, content: None, metadata: None, executed, native }
+                    }
+                    value => {
+                        let content = contents(value);
+                        Change::ToolSucceeded { message, id, content, metadata: None, executed, native }
+                    }
+                })
+                .await?;
+            }
+            StreamEvent::StepFinish(step) => {
+                self.finish = Some(step.finish);
+                self.usage = step.usage.or(self.usage.take());
+            }
+            StreamEvent::Finish(end) => {
+                self.finish = Some(end.finish);
+                self.usage = end.usage.or(self.usage.take());
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    async fn text(&mut self, id: &str) -> Result<()> {
+        if self.texts.contains_key(id) {
+            return Ok(());
+        }
+        self.flush().await?;
+        let ordinal = self.counts.0;
+        self.counts.0 += 1;
+        self.texts.insert(id.to_owned(), Block { ordinal, text: String::new() });
+        self.tell(Change::TextStarted { message: self.message.clone(), ordinal }).await
+    }
+
+    async fn end_text(&mut self, id: &str, text: Option<String>, native: Option<Native>) -> Result<()> {
+        let Some(block) = self.texts.shift_remove(id) else { return Ok(()) };
+        self.flush().await?;
+        let (message, ordinal) = (self.message.clone(), block.ordinal);
+        self.tell(Change::TextEnded { message, ordinal, text: text.unwrap_or(block.text), native }).await
+    }
+
+    async fn thought(&mut self, id: &str, native: Option<Native>) -> Result<()> {
+        if self.thoughts.contains_key(id) {
+            return Ok(());
+        }
+        self.flush().await?;
+        let ordinal = self.counts.1;
+        self.counts.1 += 1;
+        self.thoughts.insert(id.to_owned(), Block { ordinal, text: String::new() });
+        self.tell(Change::ReasoningStarted { message: self.message.clone(), ordinal, native }).await
+    }
+
+    async fn end_thought(&mut self, id: &str, text: Option<String>, native: Option<Native>) -> Result<()> {
+        let Some(block) = self.thoughts.shift_remove(id) else { return Ok(()) };
+        self.flush().await?;
+        let (message, ordinal) = (self.message.clone(), block.ordinal);
+        self.tell(Change::ReasoningEnded { message, ordinal, text: text.unwrap_or(block.text), native }).await
+    }
+
+    async fn input(&mut self, id: &str, name: &str) -> Result<()> {
+        if self.inputs.contains_key(id) {
+            return Ok(());
+        }
+        self.flush().await?;
+        self.inputs.insert(id.to_owned(), (String::new(), false));
+        let (message, id, name) = (self.message.clone(), id.to_owned(), name.to_owned());
+        self.tell(Change::ToolInputStarted { message, id, name }).await
+    }
+
+    /// The arguments are complete. `whole` is used when they did not come piece by piece.
+    async fn end_input(&mut self, id: &str, whole: Option<&str>) -> Result<()> {
+        let Some((text, ended)) = self.inputs.get_mut(id) else { return Ok(()) };
+        if std::mem::replace(ended, true) {
+            return Ok(());
+        }
+        let text = if text.is_empty() { whole.unwrap_or_default().to_owned() } else { text.clone() };
+        self.flush().await?;
+        self.tell(Change::ToolInputEnded { message: self.message.clone(), id: id.to_owned(), text }).await
+    }
+
+    async fn fail_input(&self, id: String, error: Problem) -> Result<()> {
+        let message = self.message.clone();
+        let (content, metadata, native) = (None, None, None);
+        self.tell(Change::ToolFailed { message, id, error, content, metadata, executed: false, native }).await
+    }
+
+    /// Ends what the model has not ended itself.
+    async fn close(&mut self) -> Result<()> {
+        while let Some(id) = self.thoughts.keys().next().cloned() {
+            self.end_thought(&id, None, None).await?;
+        }
+        while let Some(id) = self.texts.keys().next().cloned() {
+            self.end_text(&id, None, None).await?;
+        }
+        self.flush().await
+    }
+
+    /// Gives up tool calls that were never completed.
+    async fn abandon(&mut self, interrupted: bool) -> Result<()> {
+        let cut_off = self.finish.as_ref().is_some_and(|finish| finish.reason == ai::FinishReason::Length);
+        for (id, (text, _)) in std::mem::take(&mut self.inputs) {
+            let error = if interrupted {
+                Problem::aborted("Tool execution interrupted")
+            } else {
+                self.called = true;
+                let reason = match cut_off {
+                    true => {
+                        "The tool call was not executed because the output token limit (stop reason: length) was \
+                         reached before you could complete the arguments. Break large payloads into smaller tool calls \
+                         and reissue the call with complete arguments."
+                    }
+                    false => {
+                        "Tool call arguments were not completed and were not executed. Reissue the call with complete \
+                         arguments."
+                    }
+                };
+                Problem::new("tool.input-incomplete", format!("{reason}{}", excerpt(&text)))
+            };
+            self.fail_input(id, error).await?;
+        }
+        Ok(())
+    }
+}
+
+fn excerpt(raw: &str) -> String {
+    let count = raw.chars().count();
+    if count == 0 {
+        return String::new();
+    }
+    let shown: String = raw.chars().take(EXCERPT).collect();
+    let rest = if count > EXCERPT { "\n[truncated]" } else { "" };
+    format!("\n\nInput excerpt (first {} of {count} characters):\n{shown}{rest}", count.min(EXCERPT))
+}
+
+fn contents(value: ai::ToolResultValue) -> Vec<Content> {
+    match value {
+        ai::ToolResultValue::Text { value, .. } => vec![Content::text(value)],
+        ai::ToolResultValue::Content { value, .. } => {
+            let part = |part| match part {
+                ai::ToolResultContentPart::Text { text } => Content::text(text),
+                ai::ToolResultContentPart::File { uri, data, mime, filename } => Content::File {
+                    uri: uri.unwrap_or_else(|| format!("data:{mime};base64,{}", data.unwrap_or_default())),
+                    mime,
+                    name: filename,
+                },
+            };
+            value.into_iter().map(part).collect()
+        }
+        ai::ToolResultValue::Json { value, .. } => vec![Content::text(value.to_string())],
+        _ => vec![],
+    }
+}
+
+/// Tells how a tool went. Returns whether the user wants the work to stop here.
+async fn settle(turn: &Turn, message: &str, settled: Settled, stop: &CancellationToken) -> Result<bool> {
+    let (id, result) = settled;
+    let message = message.to_owned();
+    let mut declined = false;
+    let mut after = vec![];
+    let change = match result {
+        Ok(output) => {
+            after = output.after;
+            let (content, metadata) = (output.content, Some(output.metadata).filter(|metadata| !metadata.is_empty()));
+            Change::ToolSucceeded { message, id, content, metadata, executed: false, native: None }
+        }
+        Err(failure) => {
+            declined = failure.declined;
+            let metadata = Some(failure.metadata).filter(|metadata| !metadata.is_empty());
+            let content = Some(failure.content).filter(|content| !content.is_empty());
+            Change::ToolFailed { message, id, error: failure.problem, content, metadata, executed: false, native: None }
+        }
+    };
+    if declined {
+        stop.cancel();
+    }
+    let log = turn.log.clone();
+    turn.engine
+        .db
+        .write(move |write| {
+            log.record(write, change)?;
+            after.into_iter().for_each(|event| write.announce(event.at(log.location.clone())));
+            Ok(declined)
+        })
+        .await
+}
