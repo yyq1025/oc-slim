@@ -1,0 +1,143 @@
+//! Changes single values in the user's settings file and leaves the rest of the text alone.
+
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use indexmap::IndexMap;
+use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use serde::{Deserialize, Deserializer};
+
+use super::files::{NAMES, SYNTAX};
+use super::settings::is_model;
+
+/// The settings a client may change. `null` removes a value.
+#[derive(Debug, Deserialize)]
+#[serde(rename = "object")]
+pub struct Patch {
+    #[serde(default, deserialize_with = "given")]
+    shell: Option<Option<String>>,
+    #[serde(default)]
+    agents: IndexMap<String, AgentPatch>,
+    #[serde(default)]
+    experimental: ExperimentalPatch,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename = "object")]
+struct AgentPatch {
+    #[serde(default, deserialize_with = "given")]
+    model: Option<Option<ModelName>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename = "object")]
+struct ExperimentalPatch {
+    #[serde(default, deserialize_with = "given")]
+    mcp_apps: Option<Option<bool>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename = "Config.ModelShort")]
+struct ModelName(#[serde(deserialize_with = "model_name")] String);
+
+fn model_name<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let name = String::deserialize(input)?;
+    let shape = r"Expected a string matching the RegExp ^[^/#]+\/[^#]+(?:#[^#]+)?$";
+    if is_model(&name) { Ok(name) } else { Err(serde::de::Error::custom(shape)) }
+}
+
+/// Tells a field that is `null` from one that is not there.
+fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(input).map(Some)
+}
+
+pub fn apply(folder: &Path, patch: &Patch) -> Result<()> {
+    let existing = NAMES.iter().rev().map(|name| folder.join(name)).find(|file| file.is_file());
+    let file = existing.unwrap_or_else(|| folder.join("opencode.jsonc"));
+    let text = if file.exists() { fs::read_to_string(&file)? } else { "{}\n".to_owned() };
+    let mut text = edit(&text, patch).with_context(|| format!("cannot change {}", file.display()))?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    fs::create_dir_all(folder)?;
+    Ok(fs::write(file, text)?)
+}
+
+fn edit(text: &str, patch: &Patch) -> Result<String> {
+    let file = CstRootNode::parse(text, &SYNTAX)?;
+    let root = file.object_value_or_create().context("the file does not hold an object")?;
+    match &patch.shell {
+        Some(Some(shell)) => set(&root, "shell", shell.as_str().into()),
+        Some(None) => remove(&root, "shell"),
+        None => {}
+    }
+    for (name, agent) in &patch.agents {
+        match &agent.model {
+            Some(Some(model)) => {
+                set(&root.object_value_or_set("agents").object_value_or_set(name), "model", model.0.as_str().into());
+            }
+            Some(None) => remove_agent_model(&root, name),
+            None => {}
+        }
+    }
+    match patch.experimental.mcp_apps {
+        Some(Some(on)) => set(&root.object_value_or_set("experimental"), "mcp_apps", on.into()),
+        Some(None) => {
+            if let Some(experimental) = root.object_value("experimental") {
+                remove(&experimental, "mcp_apps");
+            }
+        }
+        None => {}
+    }
+    Ok(file.to_string())
+}
+
+/// Also removes what is empty afterwards.
+fn remove_agent_model(root: &CstObject, name: &str) {
+    // An empty entry keeps `small_model` from choosing the model instead.
+    let keep = name == "title" && root.get("small_model").is_some();
+    if keep {
+        root.object_value_or_set("agents").object_value_or_set(name);
+    }
+    let Some(agents) = root.object_value("agents") else { return };
+    let Some(agent) = agents.object_value(name) else { return };
+    remove(&agent, "model");
+    if agent.properties().is_empty() && !keep {
+        remove(&agents, name);
+    }
+    if agents.properties().is_empty() {
+        remove(root, "agents");
+    }
+}
+
+fn set(object: &CstObject, name: &str, value: CstInputValue) {
+    match object.get(name) {
+        Some(property) => property.set_value(value),
+        None => drop(object.append(name, value)),
+    }
+}
+
+fn remove(object: &CstObject, name: &str) {
+    if let Some(property) = object.get(name) {
+        property.remove();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn after(text: &str, patch: serde_json::Value) -> String {
+        edit(text, &serde_json::from_value(patch).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn keeps_comments_and_removes_what_is_empty() {
+        let text = "{\n  // keep me\n  \"username\": \"you\"\n}\n";
+        let with = after(text, json!({"agents": {"build": {"model": "a/b"}}}));
+        assert!(with.contains("// keep me") && with.contains("\"model\": \"a/b\""), "{with}");
+        assert_eq!(after(&with, json!({"agents": {"build": {"model": null}}})), text);
+    }
+}

@@ -1,0 +1,339 @@
+//! Sessions as records: making, reading, changing and deleting them.
+
+mod change;
+mod list;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use rusqlite::{Connection, OptionalExtension, Row};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+use serde_with::skip_serializing_none;
+
+use crate::db::Database;
+use crate::error::{Error, Result};
+use crate::id;
+use crate::project::{Location, Projects, relative};
+use change::{Change, Created, record};
+pub use list::{Filter, Page, Paging};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Session.ID")]
+pub struct SessionId(#[serde(deserialize_with = "session_id")] pub String);
+
+fn session_id<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let id = String::deserialize(input)?;
+    match id.starts_with("ses") {
+        true => Ok(id),
+        false => Err(serde::de::Error::custom("Expected a string starting with \"ses\"")),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Agent.ID")]
+pub struct AgentId(pub String);
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Model.Ref")]
+pub struct Model {
+    pub id: String,
+    #[serde(rename = "providerID")]
+    pub provider: String,
+    pub variant: Option<String>,
+}
+
+impl Model {
+    /// The same model with its variant spelled out.
+    fn full(self) -> Self {
+        Self { variant: self.variant.or_else(|| Some("default".to_owned())), ..self }
+    }
+}
+
+/// Notes of the client. The server only keeps them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Session.Metadata")]
+pub struct Metadata(Map<String, Value>);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Permission.Ruleset")]
+pub struct Rules(Vec<Rule>);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Permission.Rule")]
+pub struct Rule {
+    action: String,
+    resource: String,
+    effect: Effect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename = "Permission.Effect", rename_all = "lowercase")]
+pub enum Effect {
+    Allow,
+    Deny,
+    Ask,
+}
+
+/// A session the way clients see it.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Serialize)]
+pub struct Session {
+    pub id: String,
+    #[serde(rename = "parentID")]
+    pub parent: Option<String>,
+    #[serde(rename = "projectID")]
+    pub project: String,
+    pub agent: Option<AgentId>,
+    pub model: Option<Model>,
+    pub cost: f64,
+    pub tokens: Tokens,
+    pub outcome: Option<String>,
+    pub time: Times,
+    pub title: Option<String>,
+    pub subpath: Option<String>,
+    pub metadata: Option<Metadata>,
+    pub permissions: Option<Rules>,
+    pub revert: Option<Value>,
+    pub location: Location,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Tokens {
+    input: i64,
+    output: i64,
+    reasoning: i64,
+    cache: Cache,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Cache {
+    read: i64,
+    write: i64,
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, Serialize)]
+pub struct Times {
+    created: i64,
+    updated: i64,
+    busy: Option<i64>,
+    idle: Option<i64>,
+    viewed: Option<i64>,
+    archived: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename = "object")]
+pub struct New {
+    id: Option<SessionId>,
+    #[serde(rename = "parentID")]
+    parent: Option<SessionId>,
+    title: Option<String>,
+    agent: Option<AgentId>,
+    model: Option<Model>,
+    location: Option<Location>,
+    metadata: Option<Metadata>,
+    permissions: Option<Rules>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename = "object")]
+pub struct Update {
+    title: Option<String>,
+    metadata: Option<Metadata>,
+    permissions: Option<Rules>,
+    archived: Option<bool>,
+}
+
+pub struct Sessions {
+    db: Database,
+    projects: Arc<Projects>,
+}
+
+impl Sessions {
+    pub fn new(db: Database, projects: Arc<Projects>) -> Self {
+        Self { db, projects }
+    }
+
+    /// Makes a session in `new.location`, or in `here` when none is given. With an ID that is already taken it returns
+    /// that session unchanged, so a client may safely ask twice.
+    pub async fn create(&self, new: New, here: Location) -> Result<Session> {
+        let id = new.id.map_or_else(|| id::descending("ses"), |id| id.0);
+        if let Some(session) = self.find(&id).await? {
+            return Ok(session);
+        }
+        let parent = match new.parent {
+            Some(SessionId(parent)) => Some(self.get(&parent).await?),
+            None => None,
+        };
+        let location = match &parent {
+            Some(parent) if !Path::new(&parent.location.directory).is_dir() => {
+                return Err(Error::Refused(format!(
+                    "Session folder {} no longer exists. Move this session to an existing folder with session.move or \
+                     recreate it, then retry.",
+                    parent.location.directory
+                )));
+            }
+            Some(parent) => parent.location.clone(),
+            None => new.location.map_or(here, |location| Location::new(location.directory)),
+        };
+        let project = self.projects.resolve(&location.directory).await?;
+        let (inherited, parent) =
+            parent.map_or((None, None), |parent| (Some((parent.metadata, parent.permissions)), Some(parent.id)));
+        let (metadata, permissions) = inherited.unwrap_or_default();
+        let created = Created {
+            slug: petname::petname(2, "-").unwrap_or_default(),
+            version: env!("CARGO_PKG_VERSION"),
+            subpath: relative(&project.directory, Path::new(&location.directory)),
+            project: project.id,
+            parent,
+            location: location.clone(),
+            title: new.title,
+            agent: new.agent,
+            metadata: new.metadata.or(metadata),
+            permissions: new.permissions.or(permissions),
+            model: new.model,
+        };
+        let change = move |write: &mut crate::db::Write| {
+            if find(write, &id)?.is_none() {
+                record(write, &id, Some(location), Change::Created(Box::new(created)))?;
+            }
+            get(write, &id)
+        };
+        self.db.write(change).await
+    }
+
+    pub async fn get(&self, id: &str) -> Result<Session> {
+        self.find(id).await?.ok_or_else(|| Error::SessionNotFound(id.to_owned()))
+    }
+
+    async fn find(&self, id: &str) -> Result<Option<Session>> {
+        let id = id.to_owned();
+        self.db.read(move |db| find(db, &id)).await
+    }
+
+    pub async fn update(&self, id: String, update: Update) -> Result<()> {
+        if update.title.as_deref() == Some("") {
+            return Err(Error::Refused("Titles cannot be generated yet".to_owned()));
+        }
+        let change = move |write: &mut crate::db::Write| {
+            let archived = get(write, &id)?.time.archived.is_some();
+            let archive = update.archived.filter(|wanted| *wanted != archived);
+            let changes = [
+                update.title.map(|title| Change::Renamed { title }),
+                update.metadata.map(|metadata| Change::Metadata { metadata }),
+                update.permissions.map(|permissions| Change::Permissions { permissions }),
+                archive.map(|archive| if archive { Change::Archived {} } else { Change::Unarchived {} }),
+            ];
+            changes.into_iter().flatten().try_for_each(|change| record(write, &id, None, change))
+        };
+        self.db.write(change).await
+    }
+
+    pub async fn select_agent(&self, id: String, agent: AgentId) -> Result<()> {
+        let change = move |write: &mut crate::db::Write| {
+            let previous = get(write, &id)?.agent;
+            if previous.as_ref() == Some(&agent) {
+                return Ok(());
+            }
+            record(write, &id, None, Change::Agent { agent, previous })
+        };
+        self.db.write(change).await
+    }
+
+    pub async fn select_model(&self, id: String, model: Model) -> Result<()> {
+        let change = move |write: &mut crate::db::Write| {
+            let previous = get(write, &id)?.model;
+            if previous.as_ref() == Some(&model.clone().full()) {
+                return Ok(());
+            }
+            record(write, &id, None, Change::Model { model, previous })
+        };
+        self.db.write(change).await
+    }
+
+    /// The user has seen what the session did up to `idle`, the time it last came to rest.
+    pub async fn view(&self, id: String, idle: i64) -> Result<()> {
+        let change = move |write: &mut crate::db::Write| {
+            let time = get(write, &id)?.time;
+            if time.idle.is_none_or(|last| idle > last) || time.viewed.is_some_and(|viewed| idle <= viewed) {
+                return Ok(());
+            }
+            record(write, &id, None, Change::Viewed { idle })
+        };
+        self.db.write(change).await
+    }
+
+    /// Deletes the session and everything that was started from it.
+    pub async fn delete(&self, id: String) -> Result<()> {
+        let change = move |write: &mut crate::db::Write| {
+            get(write, &id)?;
+            let mut family = vec![id];
+            while let Some(id) = family.pop() {
+                family.extend(children(write, &id)?);
+                record(write, &id, None, Change::Deleted {})?;
+            }
+            Ok(())
+        };
+        self.db.write(change).await
+    }
+
+    pub async fn list(&self, filter: Filter, paging: Paging) -> Result<Page> {
+        self.db.read(move |db| list::list(db, filter, paging)).await
+    }
+}
+
+fn children(db: &Connection, id: &str) -> Result<Vec<String>> {
+    let mut statement = db.prepare_cached("SELECT id FROM session_v2 WHERE parent_id = ?1")?;
+    Ok(statement.query_map([id], |row| row.get(0))?.collect::<Result<_, _>>()?)
+}
+
+fn get(db: &Connection, id: &str) -> Result<Session> {
+    find(db, id)?.ok_or_else(|| Error::SessionNotFound(id.to_owned()))
+}
+
+fn find(db: &Connection, id: &str) -> Result<Option<Session>> {
+    let mut statement = db.prepare_cached("SELECT * FROM session_v2 WHERE id = ?1")?;
+    Ok(statement.query_row([id], session).optional()?)
+}
+
+fn session(row: &Row) -> rusqlite::Result<Session> {
+    Ok(Session {
+        id: row.get("id")?,
+        parent: row.get("parent_id")?,
+        project: row.get("project_id")?,
+        agent: row.get::<_, Option<String>>("agent")?.map(AgentId),
+        model: parsed::<Model>(row, "model")?.map(Model::full),
+        cost: row.get("cost")?,
+        tokens: Tokens {
+            input: row.get("tokens_input")?,
+            output: row.get("tokens_output")?,
+            reasoning: row.get("tokens_reasoning")?,
+            cache: Cache { read: row.get("tokens_cache_read")?, write: row.get("tokens_cache_write")? },
+        },
+        outcome: row.get("idle_outcome")?,
+        time: Times {
+            created: row.get("time_created")?,
+            updated: row.get("time_updated")?,
+            busy: row.get("time_busy")?,
+            idle: row.get("time_idle")?,
+            viewed: row.get("time_viewed")?,
+            archived: row.get("time_archived")?,
+        },
+        title: row.get("title")?,
+        subpath: row.get::<_, Option<String>>("path")?.filter(|path| !path.is_empty()),
+        metadata: parsed(row, "metadata")?,
+        permissions: parsed(row, "permission")?,
+        revert: parsed(row, "revert")?,
+        location: Location { directory: row.get("directory")? },
+    })
+}
+
+/// A column that holds JSON.
+fn parsed<T: serde::de::DeserializeOwned>(row: &Row, name: &str) -> rusqlite::Result<Option<T>> {
+    let Some(value) = row.get::<_, Option<Value>>(name)? else { return Ok(None) };
+    let broken = |error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error));
+    serde_json::from_value(value).map(Some).map_err(broken)
+}

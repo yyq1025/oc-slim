@@ -1,0 +1,50 @@
+[package]
+name = "oc-slim"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "A small agent server with the HTTP interface of opencode"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.23.1"
+clap = { version = "4.6", features = ["derive"] }
+etcetera = "0.11"
+futures-util = "0.3"
+gethostname = "1.1"
+indexmap = { version = "2", features = ["serde"] }
+jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json", "serde"] }
+notify-debouncer-mini = "0.8"
+percent-encoding = "2.3"
+petname = "3.2"
+rand = "0.10"
+regex = "1.13"
+rusqlite = { version = "0.44", features = ["bundled", "functions", "serde_json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_with = { version = "3.25", default-features = false, features = ["macros"] }
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2.6"
+thiserror = "2"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time", "sync", "fs"] }
+tokio-rusqlite = "0.11"
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+opt-level = 1
