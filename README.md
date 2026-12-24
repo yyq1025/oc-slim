@@ -102,11 +102,10 @@ In use: `axum`, `tower-http` (compression), `tokio`, `serde`, `rusqlite` with `t
 `jsonc-parser` (edits settings and keeps comments), `etcetera` (folders), `petname`, `thiserror`, `tracing`, `clap`,
 `opencode-ai` (models), `ignore`, `globset`, `grep-searcher` and `grep-regex` (parts of ripgrep), `similar` (patches),
 `strsim` (names that look alike), `nucleo-matcher` (finds files), `htmd` (web pages), `rmcp` (tool servers and their
-logins), `flate2`, `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes
-pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
+logins), `flate2`, `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
 
 Planned for Code Mode: `psychoscript` (the engine opencode uses, in its own Rust version; it can save a waiting program
 and go on later).
 
-Written by hand, because nothing ready fits: the search services, the exact wording of input errors, the rules for other web sites together
-with the CORS headers, and the IDs that sort by time.
+Written by hand, because nothing ready fits: the search services, the exact wording of input errors, the rules for other
+web sites together with the CORS headers, and the IDs that sort by time.
