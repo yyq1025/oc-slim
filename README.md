@@ -161,6 +161,8 @@ never hear of something that is not stored.
 
 ## What comes along
 
+- The prompts, the texts of tools and skills, and the database schema come from [opencode](https://github.com/anomalyco/opencode),
+  whose interface and behaviour this program follows. MIT license, see `LICENSE-opencode`.
 - `pty/`: `opencode-pty` 0.6.1 for macOS and Linux (arm64 and x64), as published on npm in `@opencode/pty-*`, only
   compressed. MIT license, see `pty/LICENSE`. It is unpacked to `~/.local/share/oc-slim/bin` when the first terminal opens.
 - `src/model/catalog.bin`: the models of models.dev. To pack it again:
