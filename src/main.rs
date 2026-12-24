@@ -81,7 +81,8 @@ struct Options {
 
 #[derive(Subcommand)]
 enum Task {
-    /// Open the terminal interface of the installed opencode. Starts oc-slim in the background if it is not running.
+    /// Open the terminal interface of the installed opencode, best with --as-opencode. Starts oc-slim in the background if
+    /// it is not running.
     Tui {
         /// Experimental: take the place of the opencode server, with its settings, accounts and sessions.
         #[arg(long)]

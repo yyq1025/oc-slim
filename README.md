@@ -6,68 +6,38 @@ reference for how everything behaves.
 
 ## Run
 
-It has no interface of its own. Install [opencode](https://opencode.ai) 2.6.7 first; its terminal interface works with this
-server.
+It has no interface of its own, but takes the place of the server behind [opencode](https://opencode.ai). Install opencode 2.6.7
+first.
+
+> **Experimental.** This stops the running opencode server, and reads and writes your real opencode sessions. No backup is made.
+> If you want one, make it first:
+>
+> ```bash
+> sqlite3 ~/.local/share/opencode/opencode.db "VACUUM INTO '$HOME/opencode-backup.db'"
+> ```
 
 ```bash
 cargo install --path .
-oc-slim tui
+oc-slim tui --as-opencode
 ```
 
-This opens the interface in the current folder. As with `opencode`, `oc-slim tui ~/project` opens it in another
-one, `-c` goes on with the last session, and `/cd` changes the folder later. If the server is not running, it is started in the background. It
-stays when the interface is closed, so that work goes on.
+This opens opencode in the current folder, with your settings, accounts and sessions. From then on, plain `opencode` in any folder
+uses this server, also `opencode -s` to go on with a session, until the server stops, for example with the computer.
+
+To go back to opencode's own server:
 
 ```bash
 oc-slim stop
 ```
 
-What is cut off goes on with the next `oc-slim tui`. The log of the last start is `~/.local/state/oc-slim/service.log`.
+Why use it: with ten sessions answering at once it took 19 MB of memory, and opencode 2.6.7 took 189 MB (macOS on Apple silicon,
+`bun conformance/memory.ts run-10-same` in `../opencode-slim`).
 
-Without `tui` the server runs in the foreground, until Ctrl+C:
-
-```bash
-oc-slim --port 4096
-```
-
-It prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
-
-| Variable | Meaning |
-|---|---|
-| `OC_SLIM_SERVER_PASSWORD` | password of the server |
-| `OC_SLIM_CONFIG_DIR` | folder of the user's settings, by default `~/.config/oc-slim` |
-| `OC_SLIM_DB` | database file, by default `~/.local/share/oc-slim/oc-slim.db` |
-| `OC_SLIM_LOG` | what to log, for example `debug` |
-| `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
-| `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
-
-Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
-
-## In the place of opencode
-
-> **Experimental.** `--as-opencode` stops the running opencode server and reads and writes your real opencode sessions.
-> No backup is made. If you want one, make it first:
->
-> ```bash
-> sqlite3 ~/.local/share/opencode/opencode.db "VACUUM INTO '$HOME/opencode-backup.db'"
-> ```
->
-> Why use it: with ten sessions answering at once it took 19 MB of memory, and opencode 2.6.7 took 189 MB (macOS on
-> Apple silicon, `bun conformance/memory.ts run-10-same` in `../opencode-slim`).
-
-```bash
-oc-slim tui --as-opencode
-```
-
-From then on, plain `opencode` in any folder works as always, only with this server behind it: `oc-slim tui` is not needed again
-until the server stops, for example with the computer. It uses opencode's settings, accounts, sessions,
-port and password. It works with opencode 2.6.7 and with no other version.
-
+- It works with opencode 2.6.7 and with no other version.
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
   is of an older or newer opencode. opencode keeps running then.
 - **Do not open the desktop app of opencode meanwhile.** It would find this server too, and needs much more than there is here.
-- To go back, `oc-slim stop`. An open interface, or the next `opencode`, starts opencode's own server again.
-- `oc-slim --as-opencode` does the same in the foreground, without an interface.
+- After `oc-slim stop`, an open interface, or the next `opencode`, starts opencode's own server again.
 - An opencode of another version puts its own server back as soon as it is opened.
 - Open terminals of opencode end when its server stops.
 - Plugins written in JavaScript do not run, and opencode's remote access is off.
@@ -83,6 +53,30 @@ the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-
 
 `bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own, and
 `bun conformance/launch.ts` tests `tui` and `stop`.
+
+## Only the server
+
+For other clients, or to see what it does, run it in the foreground until Ctrl+C:
+
+```bash
+oc-slim                 # with settings, accounts and sessions of its own
+oc-slim --as-opencode   # with those of opencode, as above
+```
+
+The first one listens on port 4096 (`--port`), and prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
+`oc-slim tui` without `--as-opencode` opens the interface on it. Its sessions are not opencode's, so when the interface says
+`opencode -s …` at the end, use `oc-slim tui -s …` instead.
+
+| Variable | Meaning |
+|---|---|
+| `OC_SLIM_SERVER_PASSWORD` | password of the server |
+| `OC_SLIM_CONFIG_DIR` | folder of the user's settings, by default `~/.config/oc-slim` |
+| `OC_SLIM_DB` | database file, by default `~/.local/share/oc-slim/oc-slim.db` |
+| `OC_SLIM_LOG` | what to log, for example `debug` |
+| `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
+| `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
+
+Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
 
 ## Compare with the reference
 
