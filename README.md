@@ -4,34 +4,53 @@ A small agent server in Rust with the HTTP interface of opencode 2.6.7, so clien
 is provisional. It replaces the trimmed TypeScript server in `../opencode-slim` step by step; that server is the
 reference for how everything behaves.
 
+## This is an experiment
+
+oc-slim has no interface of its own. It takes the place of the server behind [opencode](https://opencode.ai), and **reads and writes
+your real opencode sessions**. Know the risks before you start it:
+
+- It is a rewrite, and little used so far. A mistake in it can damage or lose sessions.
+- It makes no backup. To make one first:
+
+  ```bash
+  sqlite3 ~/.local/share/opencode/opencode.db "VACUUM INTO '$HOME/opencode-backup.db'"
+  ```
+
+- As with opencode, the agent changes files and runs commands on your computer.
+- Some things of opencode are missing. [Below](#what-to-know) is what we know of.
+- It is not made or supported by the people of opencode.
+
 ## Run
 
-It has no interface of its own, but takes the place of the server behind [opencode](https://opencode.ai). Install opencode 2.6.7
-first.
+Install opencode 2.6.7, and open it at least once:
 
-> **Experimental.** This stops the running opencode server, and reads and writes your real opencode sessions. No backup is made.
-> If you want one, make it first:
->
-> ```bash
-> sqlite3 ~/.local/share/opencode/opencode.db "VACUUM INTO '$HOME/opencode-backup.db'"
-> ```
+```bash
+curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.6.7
+opencode
+```
+
+Then:
 
 ```bash
 cargo install --path .
-oc-slim tui --as-opencode
+oc-slim --as-opencode
 ```
 
 This opens opencode in the current folder, with your settings, accounts and sessions. From then on, plain `opencode` in any folder
 uses this server, also `opencode -s` to go on with a session, until the server stops, for example with the computer.
 
-To go back to opencode's own server:
+| Command | What it does |
+|---|---|
+| `oc-slim --as-opencode [folder or options of opencode]` | opens the interface, like `opencode`. Starts the server in the background if needed |
+| `oc-slim serve --as-opencode` | runs only the server, until Ctrl+C, like `opencode serve` |
+| `oc-slim stop` | stops it. opencode uses its own server again |
 
-```bash
-oc-slim stop
-```
+Without `--as-opencode`, nothing is started, so that nobody takes the place of opencode by accident.
 
 Why use it: with ten sessions answering at once it took 19 MB of memory, and opencode 2.6.7 took 189 MB (macOS on Apple silicon,
 `bun conformance/memory.ts run-10-same` in `../opencode-slim`).
+
+## What to know
 
 - It works with opencode 2.6.7 and with no other version.
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
@@ -48,43 +67,29 @@ Why use it: with ten sessions answering at once it took 19 MB of memory, and ope
 How it works: opencode's server writes its address, version and password to `~/.local/state/opencode/service.json`, and
 its clients look there. `service.rs` ends the server named in that file and puts its own entry in,
 and a second one in `~/.local/state/oc-slim`, by which `oc-slim stop` knows it. If another server does
-the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-slim`, where only `oc-slim` looks.
+the same to us, we stop.
 `session/stored.rs` reads messages that older versions of opencode stored in other shapes, and never rewrites them.
 
 `bun conformance/takeover.ts` in `../opencode-slim` tests all of this with the installed opencode in folders of its own, and
-`bun conformance/launch.ts` tests `tui` and `stop`.
-
-## Only the server
-
-For other clients, or to see what it does, run it in the foreground until Ctrl+C:
-
-```bash
-oc-slim                 # with settings, accounts and sessions of its own
-oc-slim --as-opencode   # with those of opencode, as above
-```
-
-The first one listens on port 4096 (`--port`), and prints a random password unless `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
-`oc-slim tui` without `--as-opencode` opens the interface on it. Its sessions are not opencode's, so when the interface says
-`opencode -s …` at the end, use `oc-slim tui -s …` instead.
+`bun conformance/launch.ts` tests how it opens and stops.
 
 | Variable | Meaning |
 |---|---|
-| `OC_SLIM_SERVER_PASSWORD` | password of the server |
-| `OC_SLIM_CONFIG_DIR` | folder of the user's settings, by default `~/.config/oc-slim` |
-| `OC_SLIM_DB` | database file, by default `~/.local/share/oc-slim/oc-slim.db` |
 | `OC_SLIM_LOG` | what to log, for example `debug` |
 | `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
 | `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
 
-Settings files keep opencode's names (`opencode.json`, `opencode.jsonc`, `.opencode/`), so projects need no changes.
-
 ## Compare with the reference
 
 ```bash
-cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim --port {port} --resume"
+cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
 All 94 scenarios give the same result.
+
+`oc-slim serve --own` is for such tests. The server then stays away from opencode: its settings are in `~/.config/oc-slim` (or `OC_SLIM_CONFIG_DIR`),
+its database is `~/.local/share/oc-slim/oc-slim.db` (or `OC_SLIM_DB`), it listens on port 4096, and it prints a random password unless
+`OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
 
@@ -93,7 +98,7 @@ All 94 scenarios give the same result.
 | Place | What it does |
 |---|---|
 | `main.rs`, `paths.rs` | start and stop, folders |
-| `launch.rs` | `oc-slim tui` and `oc-slim stop` |
+| `launch.rs` | opens the interface with the server in the background, and stops it |
 | `service.rs` | tells clients where the server is, and takes the place of opencode |
 | `http/` | login, other web sites, one thin function per endpoint |
 | `input.rs` | reads bodies and queries into structs and says what does not fit and where |

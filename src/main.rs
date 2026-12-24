@@ -42,7 +42,7 @@ use std::env;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use clap::{Args, Parser, Subcommand};
@@ -69,57 +69,51 @@ use crate::websearch::Search;
 /// How long requests may take to finish once the server is told to stop.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// A small agent server with the HTTP interface of opencode.
+/// A small agent server that takes the place of the one behind opencode. Like `opencode`, it opens the interface unless told
+/// otherwise.
 #[derive(Parser)]
-#[command(version, args_conflicts_with_subcommands = true)]
+#[command(version)]
 struct Options {
+    /// Take the place of the opencode server, with its settings, accounts and sessions. Nothing starts without this.
+    #[arg(long, global = true)]
+    as_opencode: bool,
+    /// Also if opencode is working on something.
+    #[arg(long, global = true)]
+    force: bool,
     #[command(subcommand)]
     task: Option<Task>,
-    #[command(flatten)]
-    serve: Serve,
+    /// A folder, or anything else that opencode takes.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    rest: Vec<String>,
 }
 
 #[derive(Subcommand)]
 enum Task {
-    /// Open the terminal interface of the installed opencode, best with --as-opencode. Starts oc-slim in the background if
-    /// it is not running.
-    Tui {
-        /// Experimental: take the place of the opencode server, with its settings, accounts and sessions.
-        #[arg(long)]
-        as_opencode: bool,
-        /// With --as-opencode: also if opencode is working on something.
-        #[arg(long, requires = "as_opencode")]
-        force: bool,
-        /// Passed on to opencode.
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        rest: Vec<String>,
-    },
-    /// Stop the running oc-slim. Work that is cut off goes on with the next `oc-slim tui`.
+    /// Run only the server, until Ctrl+C.
+    Serve(Serve),
+    /// Stop the running oc-slim. Work that is cut off goes on with the next one, or in opencode.
     Stop,
 }
 
 #[derive(Args)]
 struct Serve {
-    /// 127.0.0.1, or what is set for the server of opencode with --as-opencode.
+    /// Instead of what is set for the server of opencode.
     #[arg(long)]
     hostname: Option<String>,
-    /// 4096, or the port of opencode with --as-opencode.
+    /// Instead of what is set for the server of opencode.
     #[arg(long)]
     port: Option<u16>,
-    /// Experimental: take the place of the opencode server, with its settings, accounts and sessions.
-    #[arg(long)]
-    as_opencode: bool,
-    /// With --as-opencode: also if opencode is working on something.
-    #[arg(long, requires = "as_opencode")]
-    force: bool,
-    /// Continue what the last exit cut off. Only for the one server that uses the database.
-    #[arg(long)]
+    /// Stay away from opencode, with settings, accounts and sessions of its own. For tests.
+    #[arg(long, hide = true, conflicts_with_all = ["as_opencode", "force"])]
+    own: bool,
+    /// Continue what the last exit cut off, as is always done in the place of opencode.
+    #[arg(long, hide = true, requires = "own")]
     resume: bool,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let Options { task, serve: options } = Options::parse();
+    let Options { as_opencode, force, task, rest } = Options::parse();
     let level = EnvFilter::try_from_env("OC_SLIM_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt().with_env_filter(level).with_writer(std::io::stderr).init();
     // Fails only if there is one already. The SDK uses the same.
@@ -128,27 +122,24 @@ async fn main() -> Result<()> {
     let client = || reqwest::Client::builder().user_agent(run::USER_AGENT);
 
     let nearby = client().no_proxy().build()?;
-    let identity = |as_opencode| if as_opencode { Identity::Opencode } else { Identity::Own };
-    match task {
-        Some(Task::Tui { as_opencode, force, rest }) => {
-            return launch::tui(identity(as_opencode), force, &rest, &nearby).await;
-        }
+    let options = match task {
         Some(Task::Stop) => return launch::stop(&nearby).await,
-        None => {}
-    }
+        Some(Task::Serve(serve)) if as_opencode || serve.own => serve,
+        None if as_opencode => return launch::interface(force, &rest, &nearby).await,
+        // Nobody should be surprised that it works with their real sessions.
+        _ => bail!(launch::EXPLANATION),
+    };
 
-    let identity = identity(options.as_opencode);
+    let identity = if options.own { Identity::Own } else { Identity::Opencode };
     let paths = Paths::from_env(identity)?;
     let (mut hostname, mut port, mut given) = ("127.0.0.1".to_owned(), 4096, setting("SERVER_PASSWORD"));
-    if options.as_opencode {
+    if as_opencode {
         let settings = service::Settings::read(&paths.config)?;
         (hostname, port, given) = (settings.hostname, settings.port, settings.password);
         // Before anything is ended, so that opencode keeps running if we cannot do its work.
         db::check_opencode(&paths.database)?;
-        service::take_over(&paths.registration, &nearby, options.force).await?;
+        service::take_over(&paths.registration, &nearby, force).await?;
         launch::warn(&paths);
-    } else {
-        launch::recommend();
     }
     let place = (options.hostname.unwrap_or(hostname), options.port.unwrap_or(port));
     std::fs::create_dir_all(&paths.tmp)?;
@@ -158,8 +149,8 @@ async fn main() -> Result<()> {
     let address = format!("http://{}", listener.local_addr()?);
     // Clients that find us from here on have to wait until we answer, but do not start a server of their own.
     let register = |file| Registration::new(file, identity.version(), &address, &password);
-    let registration = register(&paths.registration)?;
-    let entry = options.as_opencode.then(|| register(&paths.entry)).transpose()?;
+    let registration = as_opencode.then(|| register(&paths.registration)).transpose()?;
+    let entry = as_opencode.then(|| register(&paths.entry)).transpose()?;
     let bus = Bus::default();
     let db = Database::open(&paths, identity, bus.clone()).await?;
     let projects = Arc::new(Projects::new(db.clone()));
@@ -195,12 +186,12 @@ async fn main() -> Result<()> {
     };
 
     // Nobody else uses the database of opencode now, and opencode itself continues its work at the start too.
-    if options.resume || options.as_opencode {
+    if options.resume || as_opencode {
         engine.resume().await.context("cannot continue the last work")?;
     }
 
     println!("server listening on {address}");
-    if given.is_none() && !options.as_opencode {
+    if given.is_none() && !as_opencode {
         println!("server password {}", app.password);
     }
     let mut terminate = signal(SignalKind::terminate())?;
@@ -208,11 +199,14 @@ async fn main() -> Result<()> {
         let stop = stop.clone();
         async move {
             let replaced = async {
-                registration.replaced().await;
+                match &registration {
+                    Some(registration) => registration.replaced().await,
+                    None => std::future::pending().await,
+                }
                 tracing::warn!("another server has taken over");
             };
             tokio::select! {
-                () = replaced, if options.as_opencode => {}
+                () = replaced => {}
                 _ = terminate.recv() => {}
                 _ = tokio::signal::ctrl_c() => {}
             }
@@ -232,7 +226,7 @@ async fn main() -> Result<()> {
         () = late => tracing::warn!("some requests did not finish in time"),
     }
     // The entry goes last. Until then, clients wait for us instead of starting another server.
-    let registration = if stop.is_cancelled() { Some(farewell.await?) } else { None };
+    let registration = if stop.is_cancelled() { farewell.await? } else { None };
     db.close().await;
     drop((registration, entry));
     Ok(())

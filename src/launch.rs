@@ -12,20 +12,19 @@ use anyhow::{Context, Result, bail, ensure};
 use tokio::time::{Instant, sleep};
 
 use crate::paths::{Identity, OPENCODE, Paths};
-use crate::service::{self, Info};
+use crate::service;
 
 /// How long the server may take to answer. It may have to wait for the one of opencode to end.
 const START: Duration = Duration::from_secs(30);
 
-/// Said whenever the server works with conversations of its own.
-pub fn recommend() {
-    eprintln!(
-        "Tip: use --as-opencode to work with your opencode sessions, also from plain `opencode`.\n\
-         Server plugins of opencode do not run.\n"
-    );
-}
+/// The answer to a call without the flag.
+pub const EXPLANATION: &str = "nothing was started.\n\n\
+    oc-slim takes the place of the server of opencode, and reads and writes your real opencode sessions.\n\
+    This is an experiment, and there are risks. If you want it, say so:\n\n  \
+    oc-slim --as-opencode         opens the interface of opencode\n  \
+    oc-slim serve --as-opencode   runs only the server";
 
-/// Said whenever the server works with the conversations of opencode.
+/// Said whenever the server starts.
 pub fn warn(paths: &Paths) {
     eprintln!(
         "Experimental: oc-slim now stands in for opencode, and reads and writes your real opencode sessions.\n\
@@ -38,32 +37,29 @@ pub fn warn(paths: &Paths) {
 }
 
 /// Replaces this program with opencode's, which gets `rest`.
-pub async fn tui(identity: Identity, force: bool, rest: &[String], client: &reqwest::Client) -> Result<()> {
-    let paths = Paths::from_env(identity)?;
+pub async fn interface(force: bool, rest: &[String], client: &reqwest::Client) -> Result<()> {
     let installed = version()?;
-    let mut opencode = Command::new("opencode");
-    match identity {
-        Identity::Own => {
-            recommend();
-            let info = server(identity, &paths, force, client).await?;
-            opencode.args(["--server", &info.url]);
-            opencode.envs(info.password.map(|password| ("OPENCODE_PASSWORD", password)));
-        }
-        // It finds the server by itself.
-        Identity::Opencode => {
-            // Any other would put its own server back at once.
-            ensure!(installed == OPENCODE, "this works with opencode {OPENCODE} only, and {installed} is installed");
-            server(identity, &paths, force, client).await?;
-        }
-    }
-    Err(opencode.args(rest).exec()).context("cannot start opencode")
+    // Any other would put its own server back at once.
+    ensure!(
+        installed == OPENCODE,
+        "oc-slim works with opencode {OPENCODE} only, and {installed} is installed. To change that:\n\n  \
+         opencode upgrade {OPENCODE}"
+    );
+    start(&Paths::from_env(Identity::Opencode)?, force, client).await?;
+    // It finds the server by itself.
+    Err(Command::new("opencode").args(rest).exec()).context("cannot start opencode")
 }
 
 /// Which opencode is installed.
 fn version() -> Result<String> {
     let output = match Command::new("opencode").arg("--version").stdin(Stdio::null()).output() {
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            bail!("opencode is not installed, or not on the PATH. oc-slim uses its interface: https://opencode.ai")
+            bail!(
+                "opencode is not installed, or not on the PATH. oc-slim has no interface of its own and uses that one. \
+                 To install it:\n\n  \
+                 curl -fsSL https://opencode.ai/v2/install | bash -s -- --version {OPENCODE}\n\n\
+                 Then run `opencode` once before you come back"
+            )
         }
         output => output.context("cannot start opencode")?,
     };
@@ -71,29 +67,25 @@ fn version() -> Result<String> {
     Ok(text.split_whitespace().last().unwrap_or("an unknown version").trim_start_matches('v').to_owned())
 }
 
-/// The running server, or a new one in the background.
-async fn server(identity: Identity, paths: &Paths, force: bool, client: &reqwest::Client) -> Result<Info> {
-    if let Some(info) = service::find(&paths.entry, client).await {
-        return Ok(info);
+/// Starts the server in the background, unless it runs already.
+async fn start(paths: &Paths, force: bool, client: &reqwest::Client) -> Result<()> {
+    if service::find(&paths.entry, client).await.is_some() {
+        return Ok(());
     }
     fs::create_dir_all(paths.entry.parent().context("no state folder")?)?;
     // Of two interfaces that open at the same moment, one starts the server and the other one waits for it.
     let lock = File::create(paths.entry.with_extension("lock"))?;
     lock.lock()?;
-    if let Some(info) = service::find(&paths.entry, client).await {
-        return Ok(info);
+    if service::find(&paths.entry, client).await.is_some() {
+        return Ok(());
     }
 
-    // Only for the user, as the password may be in it.
+    // Only for the user, whose work it may mention.
     let log = paths.entry.with_extension("log");
     let output = OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&log)?;
-    let mut command = Command::new(std::env::current_exe()?);
-    match identity {
-        // Nobody has to know the port, and another program may have the usual one.
-        Identity::Own => command.args(["--resume", "--port", "0"]),
-        Identity::Opencode => command.arg("--as-opencode").args(force.then_some("--force")),
-    };
-    let mut child = command
+    let mut child = Command::new(std::env::current_exe()?)
+        .args(["serve", "--as-opencode"])
+        .args(force.then_some("--force"))
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(output)
@@ -103,11 +95,9 @@ async fn server(identity: Identity, paths: &Paths, force: bool, client: &reqwest
         .context("cannot start the server")?;
     let deadline = Instant::now() + START;
     loop {
-        if let Some(info) = service::find(&paths.entry, client).await {
-            if identity == Identity::Opencode {
-                warn(paths);
-            }
-            return Ok(info);
+        if service::find(&paths.entry, client).await.is_some() {
+            warn(paths);
+            return Ok(());
         }
         if child.try_wait()?.is_some() {
             bail!("the server did not start:\n{}", fs::read_to_string(&log).unwrap_or_default().trim());
@@ -120,21 +110,11 @@ async fn server(identity: Identity, paths: &Paths, force: bool, client: &reqwest
     }
 }
 
-/// Ends the servers of this program, however they were started.
+/// Ends the server, however it was started.
 pub async fn stop(client: &reqwest::Client) -> Result<()> {
-    let mut found = false;
-    for identity in [Identity::Own, Identity::Opencode] {
-        if !service::stop(&Paths::from_env(identity)?.entry, client).await? {
-            continue;
-        }
-        found = true;
-        match identity {
-            Identity::Own => println!("oc-slim has stopped"),
-            Identity::Opencode => println!("oc-slim has stopped, and opencode is itself again"),
-        }
-    }
-    if !found {
-        println!("oc-slim is not running");
+    match service::stop(&Paths::from_env(Identity::Opencode)?.entry, client).await? {
+        true => println!("oc-slim has stopped, and opencode is itself again"),
+        false => println!("oc-slim is not running"),
     }
     Ok(())
 }
