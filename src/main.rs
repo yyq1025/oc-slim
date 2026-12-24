@@ -136,6 +136,7 @@ async fn main() -> Result<()> {
     }
     let place = (options.hostname.unwrap_or(hostname), options.port.unwrap_or(port));
     std::fs::create_dir_all(&paths.tmp)?;
+    std::fs::create_dir_all(&paths.own)?;
     let password = given.clone().unwrap_or_else(|| BASE64_URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
     let listener = TcpListener::bind(place).await.context("cannot listen")?;
     let address = format!("http://{}", listener.local_addr()?);
