@@ -49,6 +49,7 @@ port and password. It works with opencode 2.6.7 and with no other version.
 - To go back, stop it. An open interface, or the next `opencode`, starts opencode's own server again.
 - An opencode of another version puts its own server back as soon as it is opened.
 - Open terminals of opencode end when its server stops.
+- Plugins written in JavaScript do not run, and opencode's remote access is off.
 - Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
 - Only the terminal interface and `opencode run`, `session`, `models`, `mcp` and `service` are tested. `opencode stats`,
   worktrees and pairing do not work. The desktop app needs much more than there is here.
