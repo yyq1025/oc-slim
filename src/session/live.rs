@@ -1,18 +1,15 @@
 //! What is known of an answer before it is stored: the text that is still being written, and how far its tools are.
 //! Whoever opens a session in the middle of an answer sees it.
 //!
-//! It lives in a temporary table, which SQLite keeps in memory. That way it changes in the same transaction as the event
-//! that tells of it, and a client that adds the events that follow misses nothing and gets nothing twice.
+//! It lives in a temporary table (`db/live.sql`), which SQLite keeps in memory. That way it changes in the same
+//! transaction as the event that tells of it, and a client that adds the events that follow misses nothing and gets
+//! nothing twice.
 
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 
 use super::change::Change;
 use crate::error::Result;
-
-/// `call` is empty for the text.
-pub const TABLE: &str = "PRAGMA temp_store = MEMORY;
-    CREATE TEMP TABLE live (message TEXT, call TEXT, data TEXT NOT NULL, PRIMARY KEY (message, call));";
 
 /// Follows an event.
 pub(super) fn follow(db: &Connection, change: &Change) -> Result<()> {
@@ -74,7 +71,7 @@ mod tests {
     #[test]
     fn an_answer_that_is_not_done() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(TABLE).unwrap();
+        db.execute_batch(include_str!("../db/live.sql")).unwrap();
         let (message, id) = ("m".to_owned(), "c".to_owned());
         let delta = |delta: &str| Change::TextDelta { message: message.clone(), ordinal: 1, delta: delta.to_owned() };
         let stored = json!({"id": "m", "type": "assistant", "content": [
