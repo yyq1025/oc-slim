@@ -147,6 +147,8 @@ async fn main() -> Result<()> {
         db::check_opencode(&paths.database)?;
         service::take_over(&paths.registration, &nearby, options.force).await?;
         launch::warn(&paths);
+    } else {
+        launch::recommend();
     }
     let place = (options.hostname.unwrap_or(hostname), options.port.unwrap_or(port));
     std::fs::create_dir_all(&paths.tmp)?;

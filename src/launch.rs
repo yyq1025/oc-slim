@@ -17,12 +17,20 @@ use crate::service::{self, Info};
 /// How long the server may take to answer. It may have to wait for the one of opencode to end.
 const START: Duration = Duration::from_secs(30);
 
+/// Said whenever the server works with conversations of its own.
+pub fn recommend() {
+    eprintln!(
+        "Tip: use --as-opencode to work with your opencode sessions, also from plain `opencode`.\n\
+         Server plugins of opencode do not run.\n"
+    );
+}
+
 /// Said whenever the server works with the conversations of opencode.
 pub fn warn(paths: &Paths) {
     eprintln!(
         "Experimental: oc-slim now stands in for opencode, and reads and writes your real opencode sessions.\n\
          Until it stops, `opencode` in any folder uses it. Do not open the desktop app of opencode meanwhile.\n\
-         `oc-slim stop` puts opencode back.\n\
+         Server plugins of opencode do not run. `oc-slim stop` puts opencode back.\n\
          No backup is made. To make one yourself:\n  \
          sqlite3 '{}' \"VACUUM INTO 'opencode-backup.db'\"\n",
         paths.database.display()
@@ -36,6 +44,7 @@ pub async fn tui(identity: Identity, force: bool, rest: &[String], client: &reqw
     let mut opencode = Command::new("opencode");
     match identity {
         Identity::Own => {
+            recommend();
             let info = server(identity, &paths, force, client).await?;
             opencode.args(["--server", &info.url]);
             opencode.envs(info.password.map(|password| ("OPENCODE_PASSWORD", password)));

@@ -40,7 +40,7 @@ Why use it: with ten sessions answering at once it took 19 MB of memory, and ope
 - After `oc-slim stop`, an open interface, or the next `opencode`, starts opencode's own server again.
 - An opencode of another version puts its own server back as soon as it is opened.
 - Open terminals of opencode end when its server stops.
-- Plugins written in JavaScript do not run, and opencode's remote access is off.
+- Server plugins of opencode do not run, and opencode's remote access is off.
 - Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
 - Only the terminal interface and `opencode run`, `session`, `models`, `mcp`, `service` and `stats` are tested.
   Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work.
