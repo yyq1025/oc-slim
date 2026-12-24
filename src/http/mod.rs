@@ -89,6 +89,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/experimental/migration/v1", get(server::migration))
         .route("/api/session", get(session::list).post(session::create))
         .route("/api/session/active", get(conversation::active))
+        .route("/api/experimental/session/stats", get(session::stats))
         .route("/api/session/{id}", get(session::read).patch(session::update).delete(session::delete))
         .route("/api/session/{id}/agent", post(session::agent))
         .route("/api/session/{id}/model", post(session::model))

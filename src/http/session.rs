@@ -1,13 +1,15 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use chrono_tz::Tz;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::input::{self, Id, Query};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::project::Location;
-use crate::session::{AgentId, Filter, Model, New, Page, Paging, Update};
+use crate::session::list::millis;
+use crate::session::{AgentId, Filter, Model, New, Page, Paging, Update, stats};
 
 pub async fn list(
     State(app): super::State,
@@ -24,6 +26,31 @@ pub async fn create(State(app): super::State, input::Json(new): input::Json<New>
 
 pub async fn read(State(app): super::State, Id(id): Id) -> Result<Json<Value>> {
     Ok(Json(json!({"data": app.sessions.get(&id).await?})))
+}
+
+#[derive(Deserialize)]
+pub struct Period {
+    #[serde(default, deserialize_with = "millis")]
+    from: Option<i64>,
+    #[serde(default, deserialize_with = "millis")]
+    to: Option<i64>,
+    project: Option<String>,
+    timezone: Option<String>,
+    tools: Option<stats::Tools>,
+}
+
+/// What was done in a while.
+pub async fn stats(State(app): super::State, Query(period): Query<Period>) -> Result<Json<Value>> {
+    let zone = period.timezone.as_deref().unwrap_or("UTC");
+    let zone = Tz::from_str_insensitive(zone).map_err(|_| Error::Refused(format!("Invalid time zone: {zone}")))?;
+    let to = period.to.unwrap_or_else(crate::id::now);
+    if period.from.is_some_and(|from| from >= to) {
+        return Err(Error::Refused("Stats range must end after it starts".to_owned()));
+    }
+    let range = stats::Range { from: period.from, to, project: period.project.filter(|project| !project.is_empty()) };
+    let tools = period.tools.unwrap_or(stats::Tools::Summary);
+    let collect = move |db: &rusqlite::Connection| stats::collect(db, &range, zone, tools);
+    Ok(Json(json!({"data": app.engine.db.read(collect).await?})))
 }
 
 pub async fn update(

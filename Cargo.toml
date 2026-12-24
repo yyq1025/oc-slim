@@ -13,6 +13,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 base64 = "0.23.1"
 bytes = "1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["case-insensitive"] }
 clap = { version = "4.6", features = ["derive"] }
 etcetera = "0.11"
 eventsource-stream = "0.2.3"

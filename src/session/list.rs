@@ -198,6 +198,11 @@ pub fn natural<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Er
     }
 }
 
+/// A point in time.
+pub fn millis<'de, D: Deserializer<'de>>(input: D) -> Result<Option<i64>, D::Error> {
+    integer(input).map(Some)
+}
+
 fn integer<'de, D: Deserializer<'de>>(input: D) -> Result<i64, D::Error> {
     let text = String::deserialize(input)?;
     let number = if text.trim().is_empty() { Some(0.0) } else { text.trim().parse::<f64>().ok() };
