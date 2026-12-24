@@ -69,7 +69,7 @@ Planned, to be checked again when the step comes:
 | checking tool input | `schemars`, `jsonschema` |
 | retries | `backon` |
 | images | `image` |
-| Code Mode | `rquickjs` |
+| Code Mode | `psychoscript` (the engine opencode uses, in its own Rust version; it can save a waiting program and go on later) |
 
 Written by hand, because nothing ready fits: the exact wording of input errors, the rules for other web sites together
 with the CORS headers, and the IDs that sort by time.
