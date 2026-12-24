@@ -67,7 +67,7 @@ the same to us, we stop. Without the flag, the entry goes to `~/.local/state/oc-
 cargo build && cd ../opencode-slim && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/../oc-slim/target/debug/oc-slim --port {port} --resume"
 ```
 
-All 91 scenarios give the same result.
+All 93 scenarios give the same result.
 
 `conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
 
@@ -80,6 +80,7 @@ All 91 scenarios give the same result.
 | `http/` | login, other web sites, one thin function per endpoint |
 | `input.rs` | reads bodies and queries into structs and says what does not fit and where |
 | `config/` | finds, reads, watches and edits settings files |
+| `lists.rs`, `watch.rs` | tells clients when the agents, commands or skills of a folder change; watches folders |
 | `project.rs`, `git.rs` | which project a folder belongs to |
 | `db/`, `event.rs` | the database, and the events that go out once a change is stored |
 | `session/` | sessions and their messages; `change.rs` is the only place that writes them |

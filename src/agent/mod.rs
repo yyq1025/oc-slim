@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::config::Entry;
 use crate::config::settings::{self, Mode, Request};
 use crate::session::{Effect, Model, Rule};
+pub use file::FOLDERS;
 
 /// Used when neither the session nor the settings name one.
 const DEFAULT: &str = "build";

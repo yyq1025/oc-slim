@@ -203,4 +203,8 @@ fn updated(write: &mut Write, integration: &str, id: &str) {
 
 fn switched(write: &mut Write, integration: &str, id: Option<&str>) {
     write.announce(Event::new("credential.switched", json!({"integrationID": integration, "credentialID": id})));
+    // Which providers and models there are depends on the accounts.
+    for kind in ["provider.updated", "model.updated"] {
+        write.announce(Event::new(kind, json!({})));
+    }
 }

@@ -72,6 +72,7 @@ pub async fn requests(State(app): super::State, Here(location): Here) -> Result<
 
 async fn all_agents(app: &Arc<App>, location: &Location) -> Result<Vec<Agent>> {
     let entries = app.config.entries(&location.directory).await?;
+    app.lists.follow(location, &entries);
     Ok(agent::all(&entries, &app.engine.paths.home).into_values().collect())
 }
 
@@ -88,6 +89,7 @@ pub async fn agent(State(app): super::State, Here(location): Here, Item(id): Ite
 
 pub async fn commands(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
     let entries = app.config.entries(&location.directory).await?;
+    app.lists.follow(&location, &entries);
     let project = app.engine.projects.resolve(&location.directory).await?;
     let prompts = app.engine.servers.at(&location).await?.prompts();
     let shown = |command: Command| {
@@ -102,6 +104,7 @@ pub async fn commands(State(app): super::State, Here(location): Here) -> Result<
 
 pub async fn skills(State(app): super::State, Here(location): Here) -> Result<Json<Value>> {
     let entries = app.config.entries(&location.directory).await?;
+    app.lists.follow(&location, &entries);
     let skills = skill::all(&entries, &app.engine.paths, Path::new(&location.directory));
     Ok(at(&location, skills.values().map(Skill::shown).collect::<Vec<_>>()))
 }

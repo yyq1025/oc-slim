@@ -53,6 +53,9 @@ struct Head {
     subtask: Option<bool>,
 }
 
+/// Where the files are in a folder with settings.
+pub const FOLDERS: [&str; 2] = ["command", "commands"];
+
 /// All commands that count in a folder. Of two with the same name the later one wins.
 pub fn all(entries: &[Entry], project: &Path, prompts: Vec<(String, Prompt)>) -> IndexMap<String, Command> {
     let own = |name: &str, description: &str, template: &str| {
@@ -95,7 +98,7 @@ fn from_settings(name: &str, command: settings::Command) -> Command {
 }
 
 fn from_files(folder: &Path) -> Vec<Command> {
-    let places = ["command", "commands"].map(|name| folder.join(name));
+    let places = FOLDERS.map(|name| folder.join(name));
     let mut files: Vec<(PathBuf, String)> = places
         .iter()
         .flat_map(|place| {

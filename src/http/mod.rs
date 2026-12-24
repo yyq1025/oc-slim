@@ -45,6 +45,7 @@ pub struct App {
     pub address: String,
     pub bus: Bus,
     pub config: Arc<Config>,
+    pub lists: Arc<crate::lists::Lists>,
     pub sessions: Arc<Sessions>,
     pub engine: Arc<Engine>,
     pub finder: Finder,

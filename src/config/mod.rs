@@ -4,26 +4,21 @@ mod edit;
 mod files;
 pub mod settings;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{DebounceEventResult, Debouncer, new_debouncer};
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::mpsc;
 
 use crate::error::{Error, Result};
 use crate::event::{Bus, Event};
 use crate::paths::Paths;
 use crate::project::{Location, Projects};
+use crate::watch::{self, Watcher};
 pub use edit::Patch;
 use files::{Files, Stamp};
 use settings::Settings;
-
-const QUIET: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -43,9 +38,7 @@ pub struct Config {
     projects: Arc<Projects>,
     bus: Bus,
     folders: Mutex<HashMap<String, Folder>>,
-    watcher: Mutex<Watcher>,
-    /// Asks for another look at all files.
-    look: mpsc::UnboundedSender<()>,
+    watcher: Arc<Watcher>,
 }
 
 /// The settings of one folder as last read.
@@ -56,24 +49,14 @@ struct Folder {
     entries: Arc<Vec<Entry>>,
 }
 
-struct Watcher {
-    inner: Debouncer<RecommendedWatcher>,
-    watched: BTreeSet<PathBuf>,
-}
-
 impl Config {
-    pub fn new(paths: Paths, projects: Arc<Projects>, bus: Bus) -> anyhow::Result<Arc<Self>> {
+    pub fn new(paths: Paths, projects: Arc<Projects>, bus: Bus, watcher: Arc<Watcher>) -> anyhow::Result<Arc<Self>> {
         std::fs::create_dir_all(&paths.config)?;
-        let (look, mut looks) = mpsc::unbounded_channel();
-        let changed = look.clone();
-        let inner = new_debouncer(QUIET, move |_: DebounceEventResult| {
-            let _ = changed.send(());
-        })?;
-        let watcher = Mutex::new(Watcher { inner, watched: BTreeSet::new() });
-        let config = Arc::new(Self { paths, projects, bus, folders: Mutex::default(), watcher, look });
+        let mut changes = watcher.changes();
+        let config = Arc::new(Self { paths, projects, bus, folders: Mutex::default(), watcher });
         let settings = Arc::downgrade(&config);
         tokio::spawn(async move {
-            while looks.recv().await.is_some() {
+            while watch::next(&mut changes).await.is_some() {
                 let Some(config) = settings.upgrade() else { return };
                 config.refresh();
             }
@@ -116,32 +99,18 @@ impl Config {
             let changed = new.entries != folder.entries;
             *folder = new;
             if changed {
-                let location = Location { directory: directory.clone() };
-                self.bus.publish(Event::new("config.updated", json!({})).at(location));
+                // Providers and models depend on the settings.
+                for kind in ["config.updated", "provider.updated", "model.updated"] {
+                    let location = Location { directory: directory.clone() };
+                    self.bus.publish(Event::new(kind, json!({})).at(location));
+                }
             }
         }
     }
 
     fn watch(&self, folder: &Folder) {
-        let mut watcher = self.watcher.lock().unwrap();
-        let before = watcher.watched.len();
-        for place in folder.files.watched(folder.read.iter().map(|(file, _)| file.as_path())) {
-            if watcher.watched.contains(&place) {
-                continue;
-            }
-            match watcher.inner.watcher().watch(&place, RecursiveMode::NonRecursive) {
-                Ok(()) => drop(watcher.watched.insert(place)),
-                Err(error) => tracing::warn!(place = %place.display(), %error, "cannot watch a settings folder"),
-            }
-        }
-        if watcher.watched.len() > before {
-            // Something may have changed between reading the files and watching them.
-            let look = self.look.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(QUIET).await;
-                let _ = look.send(());
-            });
-        }
+        let places = folder.files.watched(folder.read.iter().map(|(file, _)| file.as_path()));
+        self.watcher.add(places.into_iter().map(|place| (place, false)));
     }
 }
 

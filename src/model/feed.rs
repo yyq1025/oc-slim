@@ -95,7 +95,7 @@ impl Models {
         let file = self.file.with_extension("new");
         tokio::fs::write(&file, packed).await?;
         tokio::fs::rename(&file, &self.file).await?;
-        for kind in ["models-dev.refreshed", "integration.updated"] {
+        for kind in ["models-dev.refreshed", "integration.updated", "provider.updated", "model.updated"] {
             self.bus.publish(Event::new(kind, json!({})));
         }
         Ok(Some(version))

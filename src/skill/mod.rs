@@ -71,7 +71,7 @@ pub fn all(entries: &[Entry], paths: &Paths, here: &Path) -> IndexMap<String, Sk
 }
 
 /// Where to look, least important first.
-fn folders(entries: &[Entry], paths: &Paths, here: &Path) -> Vec<PathBuf> {
+pub fn folders(entries: &[Entry], paths: &Paths, here: &Path) -> Vec<PathBuf> {
     // Skills for other agents work here as well.
     let mut folders = vec![];
     for name in [".claude", ".agents"] {

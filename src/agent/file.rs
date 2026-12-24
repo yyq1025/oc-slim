@@ -30,6 +30,11 @@ const KNOWN: [&str; 12] = [
 ];
 const NEW: [&str; 4] = ["permissions", "request", "system", "disabled"];
 
+/// Where the files are in a folder with settings: those of all agents, and those that only the user can choose.
+const PLACES: [&str; 2] = ["agent", "agents"];
+const PRIMARY: [&str; 2] = ["mode", "modes"];
+pub const FOLDERS: [&str; 4] = [PLACES[0], PLACES[1], PRIMARY[0], PRIMARY[1]];
+
 /// The agents in a folder with settings, by name.
 pub fn all(folder: &Path) -> Vec<(String, Agent)> {
     let place = |names: [&str; 2], depth: usize, primary: bool| {
@@ -45,7 +50,7 @@ pub fn all(folder: &Path) -> Vec<(String, Agent)> {
             Some((name, if primary { Agent { mode: Some(Mode::Primary), ..agent } } else { agent }))
         })
     };
-    place(["agent", "agents"], usize::MAX, false).chain(place(["mode", "modes"], 1, true)).collect()
+    place(PLACES, usize::MAX, false).chain(place(PRIMARY, 1, true)).collect()
 }
 
 /// Each file with its name inside of `place`, without the ending.

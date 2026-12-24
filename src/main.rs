@@ -13,6 +13,7 @@ mod http;
 mod id;
 mod input;
 mod job;
+mod lists;
 mod lock;
 mod markdown;
 mod mcp;
@@ -33,6 +34,7 @@ mod sort;
 mod terminal;
 mod tool;
 mod vcs;
+mod watch;
 mod websearch;
 
 use std::env;
@@ -56,11 +58,13 @@ use crate::db::Database;
 use crate::event::Bus;
 use crate::find::Finder;
 use crate::http::App;
+use crate::lists::Lists;
 use crate::model::Models;
 use crate::paths::{Identity, Paths, setting};
 use crate::project::Projects;
 use crate::service::Registration;
 use crate::session::Sessions;
+use crate::watch::Watcher;
 use crate::websearch::Search;
 
 /// How long requests may take to finish once the server is told to stop.
@@ -146,7 +150,9 @@ async fn main() -> Result<()> {
     let db = Database::open(&paths, identity, bus.clone()).await?;
     let projects = Arc::new(Projects::new(db.clone()));
     let stop = CancellationToken::new();
-    let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
+    let watcher = Watcher::new()?;
+    let config = Config::new(paths.clone(), projects.clone(), bus.clone(), watcher.clone())?;
+    let lists = Lists::new(paths.clone(), bus.clone(), config.clone(), watcher);
     let sessions = Arc::new(Sessions::new(db.clone(), projects));
     let accounts = Arc::new(Store::open(db.clone()).await?);
     let search = Search::new(client().build()?, db.clone(), accounts.clone());
@@ -163,6 +169,7 @@ async fn main() -> Result<()> {
         tmp: paths.tmp.clone(),
         address: address.clone(),
         config,
+        lists,
         engine: engine.clone(),
         finder: Finder::default(),
         tickets: Default::default(),
