@@ -1,6 +1,5 @@
 //! Runs a command for the model.
 
-use std::path::Path;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -8,11 +7,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
-use super::output::{MAX_BYTES, MAX_LINES, ends};
 use super::{Call, Failure, Output, Tool, arguments, fields};
-use crate::event::Event;
+use crate::job::Job;
 use crate::permission::{Wish, has_ban};
 use crate::session::message::{Content, Problem};
+use crate::shell::ending::{Ending, capture};
 use crate::shell::parse::{Opaque, Script, parse};
 use crate::shell::{Info, Start, Status};
 
@@ -20,6 +19,13 @@ const TIMEOUT: u64 = 120_000;
 const MAX_TIMEOUT: u64 = 600_000;
 /// How long the user waits at most for a command that does not want to stop.
 const STOPPING: Duration = Duration::from_millis(500);
+
+const BACKGROUND: &str = "You will be notified automatically when the command finishes. The notification will include \
+    the command's output. Unless the user explicitly asks otherwise, DO NOT poll for completion, even if you need the \
+    final result to continue. Repeatedly sleeping and reading or searching the output file is polling, not useful \
+    work. You may read the current output if it lets you do useful work now, but do not repeatedly check it while \
+    waiting for the command to finish. Keep working on anything that does not depend on the result. If you have \
+    nothing else to do, end your response; you will be resumed automatically when the command finishes.";
 
 #[derive(Deserialize)]
 #[serde(rename = "object")]
@@ -44,9 +50,6 @@ impl Tool for Shell {
 
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
         let Input { command, workdir, timeout, background } = arguments(self.name(), input)?;
-        if background == Some(true) {
-            return Err(Failure::new("Commands cannot run in the background yet."));
-        }
         let (turn, engine) = (call.turn, &call.turn.engine);
         let folder = Target::new(turn, workdir.as_deref().unwrap_or("."), turn.here(), Kind::Folder);
         tokio::select! {
@@ -74,6 +77,11 @@ impl Tool for Shell {
         if std::env::var_os("AI_AGENT").is_none_or(|agent| agent.is_empty()) {
             env.push(("AI_AGENT".to_owned(), "opencode".to_owned()));
         }
+        let background = background == Some(true);
+        let mut metadata = fields(json!({"sessionID": session, "callID": call.id}));
+        if background {
+            metadata.insert("background".to_owned(), true.into());
+        }
         let running = engine
             .shells
             .start(Start {
@@ -82,75 +90,72 @@ impl Tool for Shell {
                 shell: turn.shell(),
                 folder: engine.paths.data.join("shell").join(&turn.project.id),
                 location: turn.log.location.clone(),
-                metadata: fields(json!({"sessionID": session, "callID": call.id})),
+                metadata,
+                base: engine.environment(&session),
                 env,
             })
             .map_err(|_| Failure::new(format!("Unable to execute command: {command}")))?;
-        call.progress(fields(json!({"shellID": running.info().id}))).await?;
+        let info = running.info();
+        call.progress(fields(json!({"shellID": info.id}))).await?;
+        let here = &turn.log.location;
+        let job = Job::command(&session, &info);
+        let limit = timeout.filter(|timeout| *timeout > 0);
+        if background {
+            // Here the limit is the end of the command, not of the wait for it.
+            let limit = limit.map(Duration::from_millis);
+            engine.detach(job, running, here.clone(), Some(here.clone()), limit).await?;
+            return Ok(moved(&info, None));
+        }
 
-        let limit = Duration::from_millis(timeout.filter(|timeout| *timeout > 0).unwrap_or(TIMEOUT).min(MAX_TIMEOUT));
-        let (info, timed_out) = tokio::select! {
-            info = running.finished() => (info, false),
+        let limit = Duration::from_millis(limit.unwrap_or(TIMEOUT).min(MAX_TIMEOUT));
+        let sent_away = engine.jobs.wait_for(job, running.clone());
+        let info = tokio::select! {
+            info = running.finished() => info,
             () = call.stop.cancelled() => {
+                engine.jobs.take(&info.id);
                 running.stop();
                 let info = tokio::time::timeout(STOPPING, running.finished()).await;
                 return Err(interrupted(call, info.unwrap_or_else(|_| running.info())).await);
             }
+            () = sent_away.cancelled() => return Ok(moved(&info, None)),
             () = tokio::time::sleep(limit) => {
-                running.stop();
-                (running.finished().await, true)
+                if let Some(awaited) = engine.jobs.take(&info.id) {
+                    engine.detach(awaited.job, awaited.shell, here.clone(), Some(here.clone()), None).await?;
+                }
+                return Ok(moved(&info, Some(limit)));
             }
         };
-        let (shown, truncated) = capture(&info.file).await;
-        let mut metadata = fields(json!({"status": "completed", "truncated": truncated}));
-        metadata.extend(info.exit.map(|exit| ("exit".to_owned(), exit.into())));
-        metadata.extend(info.signal.map(|signal| ("signal".to_owned(), signal.into())));
-        let notice = match (timed_out, info.exit) {
-            (true, _) => {
-                metadata.insert("timeout".to_owned(), true.into());
-                Some(format!(
-                    "Command timed out after {} seconds. If it needs longer and isn't waiting for input, rerun with a \
-                     larger timeout.\nExit code: {}",
-                    limit.as_secs_f64(),
-                    code(&info)
-                ))
-            }
-            (false, Some(0)) => None,
-            _ => Some(format!("Exit code: {}", code(&info))),
+        let Some(awaited) = engine.jobs.take(&info.id) else {
+            // The user sent it to the background in the same moment.
+            return Ok(moved(&info, None));
         };
-        let shown = match (shown.is_empty(), info.exit) {
-            (false, _) => shown,
-            (true, Some(0)) => "(no output, exit code 0)".to_owned(),
-            (true, _) => "(no output)".to_owned(),
-        };
-        let content = [Some(shown), notice].into_iter().flatten().map(Content::text).collect();
-        Ok(Output { content, metadata, after: vec![job(call, &info, "completed")] })
+        let ending = Ending::read(&info, None).await;
+        let mut metadata = fields(json!({"status": "completed"}));
+        metadata.extend(ending.metadata());
+        let content =
+            [Some(ending.text().to_owned()), ending.notice].into_iter().flatten().map(Content::text).collect();
+        Ok(Output { content, metadata, after: vec![awaited.job.updated("completed")] })
     }
 }
 
-fn code(info: &Info) -> String {
-    match (info.exit, info.signal) {
-        (Some(exit), _) => exit.to_string(),
-        (None, Some(name)) => match name.parse::<nix::sys::signal::Signal>() {
-            Ok(signal) => format!("{} ({name})", 128 + signal as i32),
-            Err(_) => "unknown".to_owned(),
-        },
-        (None, None) => "unknown".to_owned(),
+/// What the model hears about a command that goes on without it.
+fn moved(info: &Info, limit: Option<Duration>) -> Output {
+    let pid = info.pid.map(|pid| format!("PID: {pid}\n")).unwrap_or_default();
+    let mut text = format!(
+        "Command moved to the background (shell ID: {}).\n{pid}Output is streaming to: {}",
+        info.id,
+        info.file.display()
+    );
+    if let Some(limit) = limit {
+        text.push_str(&format!(
+            "\n\nThe command did not finish within its timeout of {} seconds and was moved to the background. Do not \
+             start another copy while it is running.",
+            limit.as_secs_f64()
+        ));
     }
-}
-
-fn job(call: &Call<'_>, info: &Info, status: &str) -> Event {
-    let info = json!({
-        "kind": "shell",
-        "id": info.id,
-        "sessionID": &*call.turn.log.session,
-        "status": status,
-        "title": info.command,
-        "time": info.time,
-        "shellID": info.id,
-        "command": info.command,
-    });
-    Event::new("experimental.job.updated", json!({"info": info}))
+    let mut metadata = fields(json!({"status": "running", "truncated": false, "shellID": info.id}));
+    metadata.extend(info.pid.map(|pid| ("pid".to_owned(), pid.into())));
+    Output { content: vec![Content::text(text), Content::text(BACKGROUND)], metadata, after: vec![] }
 }
 
 /// Asks for the folders outside the project first, then for every command in the script.
@@ -199,52 +204,14 @@ async fn interrupted(call: &Call<'_>, info: Info) -> Failure {
             format!("[full output saved to {}]\n\n{stopped}", info.file.display()),
         ),
     };
-    call.turn.engine.bus.publish(job(call, &info, "completed").at(call.turn.log.location.clone()));
+    call.turn
+        .engine
+        .bus
+        .publish(Job::command(&call.turn.log.session, &info).updated("completed").at(call.turn.log.location.clone()));
     let message = if shown.is_empty() { notice.clone() } else { format!("{shown}\n\n{notice}") };
     Failure::new(message)
         .with("interrupted", true)
         .with("truncated", truncated)
         .with("shellID", info.id)
         .with("notice", notice)
-}
-
-/// What a command printed, or its start and end if that is a lot.
-async fn capture(file: &Path) -> (String, bool) {
-    let path = file.to_owned();
-    let read = tokio::task::spawn_blocking(move || read_ends(&path)).await;
-    match read {
-        Ok(Ok(found)) => found,
-        _ => ("Shell command output is no longer available.".to_owned(), false),
-    }
-}
-
-fn read_ends(path: &Path) -> std::io::Result<(String, bool)> {
-    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
-    let size = file.metadata()?.len();
-    let edge = MAX_BYTES as u64;
-    let mut head = vec![];
-    file.by_ref().take(edge + 4).read_to_end(&mut head)?;
-    let mut lines = 0;
-    let mut last = b'\n';
-    file.seek(SeekFrom::Start(0))?;
-    let mut input = BufReader::with_capacity(1 << 16, file.by_ref().take(size));
-    loop {
-        let bytes = input.fill_buf()?;
-        let Some(end) = bytes.last() else { break };
-        last = *end;
-        lines += bytes.iter().filter(|byte| **byte == b'\n').count();
-        let used = bytes.len();
-        input.consume(used);
-    }
-    lines += usize::from(last != b'\n');
-    if size <= edge && lines <= MAX_LINES {
-        return Ok((String::from_utf8_lossy(&head).into_owned(), false));
-    }
-    let from = size.saturating_sub(edge + 4);
-    file.seek(SeekFrom::Start(from))?;
-    let mut tail = vec![];
-    file.take(size - from).read_to_end(&mut tail)?;
-    let ends = ends(&head, &tail, from as usize, size as usize, MAX_BYTES, MAX_LINES);
-    Ok((ends.show(Some(lines), &format!("full output saved to {}", path.display())), true))
 }

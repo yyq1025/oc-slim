@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use indexmap::IndexMap;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -16,7 +16,10 @@ use crate::config::Entry;
 use crate::db::Write;
 use crate::error::Result;
 use crate::permission::judge;
+use crate::session::instruction::{self, Hashes, State};
+use crate::session::message::{self, Message};
 use crate::session::{Change, Effect};
+use crate::{skill, sort};
 
 /// Larger files are certainly not instructions.
 const MAX_FILE: u64 = 512 * 1024;
@@ -31,6 +34,8 @@ const TEMPORARY: &str = "core/temp-dir";
 const AGENT: &str = "core/agent";
 /// In the order they are told.
 const ORDER: [&str; 7] = [CODE_MODE, SKILLS, FILES, DATE, ENVIRONMENT, TEMPORARY, AGENT];
+/// What a client adds to a session comes last.
+const ADDED: &str = "api/";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct File {
@@ -53,13 +58,13 @@ struct Role {
     changed: String,
 }
 
-type Parts = IndexMap<&'static str, Value>;
+pub type Parts = IndexMap<String, Value>;
 
 /// Every part as it is right now.
 pub fn read(turn: &Turn) -> Result<Parts> {
     let mut parts = Parts::new();
     parts.insert(
-        CODE_MODE,
+        CODE_MODE.to_owned(),
         json!({
             "header": include_str!("../agent/prompt/codemode.txt").trim_end(),
             "blocks": [{
@@ -69,16 +74,22 @@ pub fn read(turn: &Turn) -> Result<Parts> {
             }],
         }),
     );
-    let mut skills: Vec<Skill> = serde_json::from_str(include_str!("../agent/skills.json"))?;
-    skills.retain(|skill| judge(&turn.rules, &[], "skill", std::slice::from_ref(&skill.id)) != Effect::Deny);
+    let skills = skill::all(&turn.entries, &turn.engine.paths, turn.here()).into_values();
+    let offered = |skill: skill::Skill| {
+        let allowed = judge(&turn.rules, &[], "skill", std::slice::from_ref(&skill.id)) != Effect::Deny;
+        let description = skill.description.filter(|_| skill.offered && allowed)?;
+        Some(Skill { id: skill.id, name: skill.name, description })
+    };
+    let mut skills: Vec<_> = skills.filter_map(offered).collect();
+    skills.sort_by(|a, b| sort::by_name(&a.id, &b.id));
     if !skills.is_empty() {
-        parts.insert(SKILLS, serde_json::to_value(skills)?);
+        parts.insert(SKILLS.to_owned(), serde_json::to_value(skills)?);
     }
     let files = files(turn);
     if !files.is_empty() {
-        parts.insert(FILES, serde_json::to_value(files)?);
+        parts.insert(FILES.to_owned(), serde_json::to_value(files)?);
     }
-    parts.insert(DATE, chrono::Local::now().format("%a %b %d %Y").to_string().into());
+    parts.insert(DATE.to_owned(), chrono::Local::now().format("%a %b %d %Y").to_string().into());
     let git = if turn.repository.is_some() { "yes" } else { "no" };
     let platform = if cfg!(target_os = "macos") { "darwin" } else { std::env::consts::OS };
     let environment = format!(
@@ -87,8 +98,8 @@ pub fn read(turn: &Turn) -> Result<Parts> {
         turn.log.location.directory,
         turn.project.directory.display(),
     );
-    parts.insert(ENVIRONMENT, environment.into());
-    parts.insert(TEMPORARY, turn.engine.paths.tmp.to_string_lossy().into());
+    parts.insert(ENVIRONMENT.to_owned(), environment.into());
+    parts.insert(TEMPORARY.to_owned(), turn.engine.paths.tmp.to_string_lossy().into());
     if let Some(notice) = &turn.agent.notice {
         let role = Role {
             id: turn.agent.id.clone(),
@@ -96,7 +107,7 @@ pub fn read(turn: &Turn) -> Result<Parts> {
             inactive: notice.unselected.clone(),
             changed: notice.selected.clone(),
         };
-        parts.insert(AGENT, serde_json::to_value(role)?);
+        parts.insert(AGENT.to_owned(), serde_json::to_value(role)?);
     }
     Ok(parts)
 }
@@ -147,8 +158,23 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
 }
 
+fn entry(skill: &Skill) -> String {
+    let Skill { id, name, description } = skill;
+    format!(
+        "  <skill>\n    <id>{id}</id>\n    <name>{name}</name>\n    <description>{description}</description>\n  \
+         </skill>\n"
+    )
+}
+
 /// How a part reads in the system prompt.
 fn initial(key: &str, value: &Value) -> Result<String> {
+    if let Some(name) = key.strip_prefix(ADDED) {
+        let value = match value.as_str() {
+            Some(text) => text.to_owned(),
+            None => serde_json::to_string_pretty(value)?,
+        };
+        return Ok(format!("<context key=\"{name}\">\n{value}\n</context>"));
+    }
     Ok(match key {
         CODE_MODE => {
             let blocks: Vec<_> =
@@ -162,17 +188,10 @@ fn initial(key: &str, value: &Value) -> Result<String> {
         }
         SKILLS => {
             let skills: Vec<Skill> = serde_json::from_value(value.clone())?;
-            let entry = |skill: Skill| {
-                let Skill { id, name, description } = skill;
-                format!(
-                    "  <skill>\n    <id>{id}</id>\n    <name>{name}</name>\n    <description>{description}\
-                     </description>\n  </skill>\n"
-                )
-            };
             format!(
                 "{}\n<available_skills>\n{}</available_skills>",
                 include_str!("../agent/prompt/skills.txt").trim_end(),
-                skills.into_iter().map(entry).collect::<String>(),
+                skills.iter().map(entry).collect::<String>(),
             )
         }
         FILES => list(&serde_json::from_value::<Vec<File>>(value.clone())?),
@@ -192,6 +211,15 @@ fn initial(key: &str, value: &Value) -> Result<String> {
 
 /// How the change of a part is told. Some changes are not worth a word.
 fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option<String>> {
+    if let (Some(name), Some(_)) = (key.strip_prefix(ADDED), old) {
+        return Ok(Some(match new {
+            Some(new) => format!(
+                "The context under \"{name}\" changed and supersedes the previous value:\n{}",
+                initial(key, new)?
+            ),
+            None => format!("The context under \"{name}\" no longer applies. Disregard it."),
+        }));
+    }
     let Some(new) = new else {
         let gone = match key {
             SKILLS => "Skill guidance is no longer available. Do not use any previously listed skill.".to_owned(),
@@ -203,10 +231,9 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
     };
     let Some(old) = old else { return initial(key, new).map(Some) };
     Ok(match key {
-        SKILLS => Some(format!(
-            "The available skills have changed. This list supersedes the previous available skills list.\n{}",
-            initial(key, new)?
-        )),
+        SKILLS => {
+            Some(skills_changed(&serde_json::from_value::<Vec<_>>(old.clone())?, serde_json::from_value(new.clone())?))
+        }
         FILES => {
             files_changed(&serde_json::from_value::<Vec<File>>(old.clone())?, serde_json::from_value(new.clone())?)
         }
@@ -222,6 +249,30 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
         }
         _ => Some(initial(key, new)?),
     })
+}
+
+fn skills_changed(old: &[Skill], new: Vec<Skill>) -> String {
+    let same_id = |list: &[Skill], id: &str| list.iter().any(|skill| skill.id == id);
+    let entries = |skills: Vec<&Skill>| skills.into_iter().map(entry).collect::<String>().trim_end().to_owned();
+    let gone: Vec<_> = old.iter().filter(|skill| !same_id(&new, &skill.id)).map(|skill| skill.id.as_str()).collect();
+    let (known, added): (Vec<_>, Vec<_>) = new.iter().partition(|skill| same_id(old, &skill.id));
+    let other: Vec<_> = known.into_iter().filter(|skill| !old.contains(skill)).collect();
+    let mut lines = vec![];
+    if !added.is_empty() {
+        lines.push("New skills are available in addition to those previously listed:".to_owned());
+        lines.push(entries(added));
+    }
+    if !other.is_empty() {
+        let text =
+            "The following skills have changed. Each entry replaces the previously listed skill with the same ID:";
+        lines.push(text.to_owned());
+        lines.push(entries(other));
+    }
+    if !gone.is_empty() {
+        let gone = gone.join(", ");
+        lines.push(format!("The following skill IDs are no longer available and must not be used: {gone}."));
+    }
+    lines.join("\n")
 }
 
 fn files_changed(old: &[File], new: Vec<File>) -> Option<String> {
@@ -263,62 +314,94 @@ fn hash(value: &Value) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn state(db: &Connection, session: &str, column: &str) -> Result<Option<Map<String, Value>>> {
-    let query = format!("SELECT {column} FROM instruction_state WHERE session_id = ?1");
-    let found: Option<Value> = db.prepare_cached(&query)?.query_row([session], |row| row.get(0)).optional()?;
-    Ok(found.map(serde_json::from_value).transpose()?)
-}
-
 fn blob(db: &Connection, hash: &Value) -> Result<Value> {
     let mut statement = db.prepare_cached("SELECT value FROM instruction_blob WHERE hash = ?1")?;
     Ok(statement.query_row([text(hash)], |row| row.get(0))?)
 }
 
-/// Compares the parts with what the model knows, and tells what is new.
-pub fn update(write: &mut Write, log: &Log, parts: &Parts) -> Result<()> {
-    let known = state(write, &log.session, "current_values")?;
-    let initial = known.is_none();
-    let known = known.unwrap_or_default();
-    let mut delta = Map::new();
-    let mut texts = vec![];
-    for key in ORDER {
-        let (old, new) = (known.get(key), parts.get(key));
+/// What is new compared to what the model knows, and how it is told.
+struct News<'a> {
+    /// The hash of every part that is new or gone.
+    delta: Hashes,
+    texts: Vec<String>,
+    /// The new parts themselves.
+    parts: IndexMap<String, &'a Value>,
+}
+
+fn news<'a>(db: &Connection, known: Option<&Hashes>, parts: &'a Parts) -> Result<News<'a>> {
+    let mut news = News { delta: Map::new(), texts: vec![], parts: IndexMap::new() };
+    let mut added: Vec<_> = parts.keys().chain(known.iter().flat_map(|known| known.keys())).cloned().collect();
+    added.retain(|key| key.starts_with(ADDED));
+    added.sort();
+    added.dedup();
+    for key in ORDER.map(str::to_owned).into_iter().chain(added) {
+        let (old, new) = (known.and_then(|known| known.get(&key)), parts.get(&key));
         let hash = new.map(hash);
         if old.map(text) == hash.as_deref() {
             continue;
         }
-        if let (Some(new), Some(hash)) = (new, &hash) {
-            write
-                .prepare_cached("INSERT INTO instruction_blob (hash, value) VALUES (?1, ?2) ON CONFLICT DO NOTHING")?
-                .execute(params![hash, json_column(new)])?;
+        if known.is_some() {
+            let old = old.map(|old| blob(db, old)).transpose()?;
+            news.texts.extend(changed(&key, old.as_ref(), new)?);
         }
-        if !initial {
-            let old = old.map(|old| blob(write, old)).transpose()?;
-            texts.extend(changed(key, old.as_ref(), new)?);
-        }
-        delta.insert(key.to_owned(), hash.map_or_else(|| "removed".into(), Value::from));
+        news.parts.extend(hash.clone().zip(new));
+        news.delta.insert(key, hash.map_or_else(|| "removed".into(), Value::from));
     }
-    if delta.is_empty() && !initial {
-        return Ok(());
-    }
-    let text = (!texts.is_empty()).then(|| texts.join("\n\n"));
-    log.record(write, Change::Instructions { delta, text, initial })
+    Ok(news)
 }
 
-/// JSON for a column. A bare string would otherwise be stored without its quotes.
-fn json_column(value: &Value) -> String {
-    value.to_string()
+/// The parts together with those that clients have added to the session.
+fn with_added(db: &Connection, session: &str, parts: &Parts) -> Result<Parts> {
+    let mut parts = parts.clone();
+    let added = instruction::entries(db, session)?.into_iter().filter(|entry| !entry.removed);
+    parts.extend(added.map(|entry| (format!("{ADDED}{}", entry.key), entry.value)));
+    Ok(parts)
+}
+
+/// Compares the parts with what the model knows, and tells what is new.
+pub fn update(write: &mut Write, log: &Log, parts: &Parts) -> Result<()> {
+    let known = State::load(write, &log.session)?.map(|state| state.current);
+    let initial = known.is_none();
+    let parts = with_added(write, &log.session, parts)?;
+    let news = news(write, known.as_ref(), &parts)?;
+    if news.delta.is_empty() && !initial {
+        return Ok(());
+    }
+    for (hash, value) in news.parts {
+        // As text, because a bare string would otherwise be stored without its quotes.
+        write
+            .prepare_cached("INSERT INTO instruction_blob (hash, value) VALUES (?1, ?2) ON CONFLICT DO NOTHING")?
+            .execute(params![hash, value.to_string()])?;
+    }
+    let text = (!news.texts.is_empty()).then(|| news.texts.join("\n\n"));
+    log.record(write, Change::Instructions { delta: news.delta, text, initial })
 }
 
 /// The parts of the system prompt as they were first told.
 pub fn system(db: &Connection, session: &str) -> Result<String> {
-    let first = state(db, session, "initial_values")?.unwrap_or_default();
-    let parts: Result<Vec<_>> = ORDER
-        .iter()
-        .filter_map(|key| first.get(*key).filter(|hash| !hash.is_null()).map(|hash| (key, hash)))
-        .map(|(key, hash)| initial(key, &blob(db, hash)?))
-        .collect();
-    Ok(parts?.join("\n\n"))
+    let Some(state) = State::load(db, session)? else { return Ok(String::new()) };
+    let parts = state.initial.iter().map(|(key, hash)| Ok((key.clone(), blob(db, hash)?)));
+    render(&parts.collect::<Result<_>>()?)
+}
+
+fn render(parts: &Parts) -> Result<String> {
+    let added = parts.keys().filter(|key| key.starts_with(ADDED)).map(String::as_str);
+    let keys = ORDER.into_iter().chain(added);
+    let texts = keys.filter_map(|key| Some(initial(key, parts.get(key)?)));
+    Ok(texts.collect::<Result<Vec<_>>>()?.join("\n\n"))
+}
+
+type History = Vec<(String, Message)>;
+
+/// What the next request would contain, without telling the session anything: the system prompt, what is new since
+/// then, and the conversation.
+pub fn preview(db: &Connection, session: &str, parts: &Parts) -> Result<(String, Option<String>, History)> {
+    let history = message::history(db, session)?;
+    let parts = with_added(db, session, parts)?;
+    let Some(state) = State::load(db, session)? else { return Ok((render(&parts)?, None, history)) };
+    let news = news(db, Some(&state.current), &parts)?;
+    let update = (!news.texts.is_empty()).then(|| news.texts.join("\n\n"));
+    Ok((system(db, session)?, update, history))
 }
 
 #[cfg(test)]

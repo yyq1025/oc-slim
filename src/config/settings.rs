@@ -46,11 +46,12 @@ pub struct Settings {
     media: Option<Value>,
     tool_output: Option<Value>,
     mcp: Option<Value>,
-    compaction: Option<Value>,
+    #[serde(deserialize_with = "fitting")]
+    pub compaction: Option<Compaction>,
     #[serde(deserialize_with = "fitting_items")]
-    skills: Option<Vec<String>>,
+    pub skills: Option<Vec<String>>,
     #[serde(deserialize_with = "fitting_fields")]
-    commands: Option<IndexMap<String, Command>>,
+    pub commands: Option<IndexMap<String, Command>>,
     #[serde(deserialize_with = "fitting_items")]
     pub instructions: Option<Vec<String>>,
     references: Option<Value>,
@@ -60,7 +61,7 @@ pub struct Settings {
     warming: Option<Value>,
     pub providers: Option<Value>,
     identities: Option<Value>,
-    experimental: Option<Value>,
+    pub experimental: Option<Value>,
     /// The old way to choose the model that writes titles.
     #[serde(skip_serializing, deserialize_with = "fitting")]
     small_model: Option<ModelChoice>,
@@ -133,14 +134,63 @@ pub struct Request {
 }
 
 #[skip_serializing_none]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Compaction {
+    pub auto: Option<bool>,
+    /// Whether a summary may be written ahead of time.
+    pub background: Option<bool>,
+    pub keep: Option<Keep>,
+    pub buffer: Option<Buffer>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Command {
-    template: String,
-    description: Option<String>,
-    agent: Option<String>,
-    model: Option<ModelChoice>,
-    subagent: Option<bool>,
-    subtask: Option<bool>,
+pub struct Keep {
+    pub tokens: Option<u64>,
+}
+
+/// What stays free of the window of a model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Buffer {
+    Tokens(u64),
+    Share(Percent),
+}
+
+/// From 1% to just below 100%, such as `12.5%`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Percent(f64);
+
+impl Percent {
+    pub fn value(&self) -> f64 {
+        self.0
+    }
+}
+
+impl TryFrom<String> for Percent {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let number = text.strip_suffix('%').and_then(|number| number.parse().ok());
+        number.filter(|number| (1.0..100.0).contains(number)).map(Self).ok_or("Expected a share such as 20%")
+    }
+}
+
+impl From<Percent> for String {
+    fn from(percent: Percent) -> Self {
+        format!("{}%", percent.0)
+    }
+}
+
+#[skip_serializing_none]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Command {
+    pub template: String,
+    pub description: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<ModelChoice>,
+    pub subagent: Option<bool>,
+    pub subtask: Option<bool>,
 }
 
 /// Written as `provider/model`, `provider/model#variant` or with one field for each part.

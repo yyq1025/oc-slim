@@ -1,5 +1,7 @@
 //! Messages, the inbox, and what the agent waits for.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -8,14 +10,16 @@ use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::input::{self, Id, Item, Query};
+use super::input::{self, Flag, Id, Item, Message, Query};
+use crate::attachment::Named;
 use crate::error::{Error, Result};
 use crate::form::{Answer, New};
 use crate::permission::Decision;
-use crate::run::{Interrupted, Send};
+use crate::run::{Extras, Interrupted, MentionedAgent, NamedSkill, Note, Send};
 use crate::session::inbox::{self, Delivery};
 use crate::session::list::up_to_200;
 use crate::session::message::{self, Cursor, Direction, Order};
+use crate::session::{MessageId, Metadata};
 
 const PAGE: i64 = 50;
 
@@ -26,13 +30,6 @@ pub async fn prompt(State(app): super::State, Id(id): Id, input::Json(send): inp
 #[derive(Deserialize)]
 pub struct Interrupt {
     resume: Option<Flag>,
-}
-
-#[derive(Clone, Copy, PartialEq, Deserialize)]
-#[serde(rename = r#""true" | "false""#, rename_all = "lowercase")]
-enum Flag {
-    True,
-    False,
 }
 
 pub async fn interrupt(
@@ -98,7 +95,13 @@ pub async fn messages(State(app): super::State, Id(id): Id, Query(query): Query<
 /// What the model has in front of it.
 pub async fn context(State(app): super::State, Id(id): Id) -> Result<Json<Value>> {
     app.sessions.get(&id).await?;
-    Ok(Json(json!({"data": app.engine.db.read(move |db| message::all(db, &id)).await?})))
+    Ok(Json(json!({"data": app.engine.db.read(move |db| message::current(db, &id)).await?})))
+}
+
+pub async fn message(State(app): super::State, Id(id): Id, Message(message): Message) -> Result<Json<Value>> {
+    app.sessions.get(&id).await?;
+    let (_, message) = app.engine.db.read(move |db| message::one(db, &id, &message)).await?;
+    Ok(Json(json!({"data": message})))
 }
 
 pub async fn inbox(State(app): super::State, Id(id): Id) -> Result<Json<Value>> {
@@ -106,7 +109,7 @@ pub async fn inbox(State(app): super::State, Id(id): Id) -> Result<Json<Value>> 
     Ok(Json(json!({"data": app.engine.db.read(move |db| inbox::list(db, &id)).await?})))
 }
 
-pub async fn withdraw(State(app): super::State, Id(id): Id, Item(message): Item) -> Result<StatusCode> {
+pub async fn withdraw(State(app): super::State, Id(id): Id, Message(message): Message) -> Result<StatusCode> {
     app.engine.withdraw(&id, message).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -120,7 +123,7 @@ pub struct Redeliver {
 pub async fn redeliver(
     State(app): super::State,
     Id(id): Id,
-    Item(message): Item,
+    Message(message): Message,
     input::Json(body): input::Json<Redeliver>,
 ) -> Result<StatusCode> {
     app.engine.redeliver(&id, message, body.delivery).await?;
@@ -201,14 +204,86 @@ pub async fn dismiss_form(State(app): super::State, Id(id): Id, Item(form): Item
 #[serde(rename = "object")]
 pub struct Command {
     name: String,
+    text: String,
+    files: Option<Vec<Named>>,
+    agents: Option<Vec<MentionedAgent>>,
+    skills: Option<Vec<NamedSkill>>,
+    delivery: Option<Delivery>,
 }
 
-/// Commands are not there yet, so none is ever found.
 pub async fn command(
     State(app): super::State,
     Id(id): Id,
-    input::Json(command): input::Json<Command>,
+    input::Json(body): input::Json<Command>,
 ) -> Result<StatusCode> {
-    app.sessions.get(&id).await?;
-    Err(Error::CommandNotFound(command.name))
+    let extras = Extras {
+        files: body.files.unwrap_or_default(),
+        agents: body.agents.unwrap_or_default(),
+        skills: body.skills.unwrap_or_default(),
+    };
+    app.engine.run_slash(&id, &body.name, &body.text, extras, body.delivery.unwrap_or(Delivery::Steer)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct UsersCommand {
+    id: Option<MessageId>,
+    command: String,
+}
+
+pub async fn shell(
+    State(app): super::State,
+    Id(id): Id,
+    input::Json(body): input::Json<UsersCommand>,
+) -> Result<StatusCode> {
+    app.engine.run_command(&id, body.id.map(|id| id.0), body.command).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn background(State(app): super::State, Id(id): Id) -> Result<StatusCode> {
+    app.engine.move_to_background(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct Synthetic {
+    id: Option<MessageId>,
+    text: String,
+    description: Option<String>,
+    metadata: Option<Metadata>,
+    delivery: Option<Delivery>,
+    resume: Option<bool>,
+}
+
+pub async fn synthetic(
+    State(app): super::State,
+    Id(id): Id,
+    input::Json(body): input::Json<Synthetic>,
+) -> Result<Json<Value>> {
+    let log = app.engine.log(&id).await?;
+    let note = Note {
+        id: body.id.map(|id| id.0),
+        text: body.text,
+        description: body.description,
+        metadata: body.metadata.map(serde_json::to_value).transpose()?,
+        delivery: body.delivery.unwrap_or(Delivery::Steer),
+    };
+    Ok(Json(json!({"data": app.engine.add_note(&log, note, body.resume != Some(false)).await?})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct Environment {
+    variables: HashMap<String, String>,
+}
+
+pub async fn environment(
+    State(app): super::State,
+    Id(id): Id,
+    input::Json(body): input::Json<Environment>,
+) -> Result<StatusCode> {
+    app.engine.set_environment(&id, body.variables.into_iter().collect()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

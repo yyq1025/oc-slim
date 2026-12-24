@@ -12,7 +12,7 @@ use super::App;
 use crate::error::Error;
 use crate::input::{Mismatch, read, read_query};
 use crate::project::Location;
-use crate::session::SessionId;
+use crate::session::{MessageId, SessionId};
 use std::sync::Arc;
 
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -43,6 +43,25 @@ impl<S: Send + Sync> FromRequestParts<S> for Id {
     }
 }
 
+/// The ID of a message in the path.
+pub struct Message(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Message {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Params {
+            #[serde(rename = "messageID")]
+            id: MessageId,
+        }
+        let id = parameter(parts, state, "item").await?;
+        let params: Params =
+            read(json!({"messageID": id})).map_err(|problem| Error::Input { problem, kind: "Params" })?;
+        Ok(Self(params.id.0))
+    }
+}
+
 /// The ID of anything else in the path.
 pub struct Item(pub String);
 
@@ -63,6 +82,14 @@ impl<S: Sync, T: DeserializeOwned> FromRequestParts<S> for Query<T> {
         let query = parts.uri.query().unwrap_or_default();
         read_query(query).map(Self).map_err(|problem| Error::Input { problem, kind: "Query" })
     }
+}
+
+/// Yes or no in a query.
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename = r#""true" | "false""#, rename_all = "lowercase")]
+pub enum Flag {
+    True,
+    False,
 }
 
 pub struct Json<T>(pub T);

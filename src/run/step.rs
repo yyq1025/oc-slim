@@ -13,14 +13,16 @@ use serde_json::json;
 use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
+use super::compaction::{self, Cause, Context};
 use super::{End, MAX_NUDGES, SILENT, TOO_LONG, Turn, instructions, request};
 use crate::error::Result;
 use crate::id;
-use crate::model::Chosen;
 use crate::model::failure::{Patience, problem};
+use crate::model::{Chosen, Missing};
 use crate::session::change::StepEnd;
 use crate::session::message::{self, Content, Native, Problem};
 use crate::session::{Change, Tokens};
+use crate::snapshot::Store;
 use crate::tool::{Call, Definition, Failure, Output};
 
 /// Small pieces of text are collected for this long before they are passed on.
@@ -50,6 +52,11 @@ enum Try {
         called: bool,
         visible: bool,
     },
+    /// The provider refused it, because the conversation is too long. Nobody has been told of the answer yet.
+    TooLong {
+        error: ai::AiError,
+        begun: Box<Change>,
+    },
     /// It failed in a way that may pass. A try that told nothing yet leaves its message for the next one.
     Again {
         error: ai::AiError,
@@ -57,23 +64,49 @@ enum Try {
     },
 }
 
-pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcome, End> {
-    let unavailable =
-        |missing: crate::model::Missing| End::Failed(Problem::new("provider.no-route", missing.to_string()));
+/// The model that the session, or else its agent, wants.
+pub fn model(turn: &Turn) -> Result<Chosen, End> {
     let wanted = turn.session.model.as_ref().or(turn.agent.model.as_ref());
-    let model = turn.catalog.choose(wanted).map_err(unavailable)?;
+    let unavailable = |missing: Missing| End::Failed(Problem::new("provider.no-route", missing.to_string()));
+    turn.catalog.choose(wanted).map_err(unavailable)
+}
+
+pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcome, End> {
+    let model = model(turn)?;
     let tools = turn.engine.definitions(turn);
     let last = turn.agent.steps.is_some_and(|steps| number >= steps);
     let mut patience = Patience::default();
     let mut message = None;
+    let mut may_compact = compaction::is_automatic(turn);
     let (reason, called, visible) = loop {
         let session = turn.log.session.clone();
-        let read =
-            turn.engine.db.read(move |db| Ok((instructions::system(db, &session)?, message::history(db, &session)?)));
-        let (system, history) = read.await?;
+        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session)?));
+        let (system, history) = turn.engine.db.read(read).await?;
+        let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
+        let size = context.estimate();
+        if context.is_full(size) {
+            compaction::run(&context, Cause::Full).await?;
+            message = None;
+            continue;
+        }
+        turn.engine.ahead.prepare(&context, size);
         let request = request::build(turn, &model, &tools, &system, &history, last);
         match attempt(turn, &model, &tools, request, message.take(), last).await? {
             Try::Answered { reason, called, visible } => break (reason, called, visible),
+            Try::TooLong { error, begun } => {
+                if std::mem::take(&mut may_compact) {
+                    match compaction::run(&context, Cause::Refused(size)).await {
+                        Ok(()) => continue,
+                        Err(End::Interrupted) => return Err(End::Interrupted),
+                        // The session has been told about it.
+                        Err(End::Failed(_)) => {}
+                    }
+                }
+                let Change::StepStarted { message, .. } = &*begun else { return Err(End::Failed(problem(&error))) };
+                let message = message.clone();
+                turn.log.tell(*begun).await?;
+                return fail(turn, message, problem(&error), true).await;
+            }
             Try::Again { error, message: same } => {
                 let id = match &same {
                     Some(id) => id.clone(),
@@ -117,7 +150,15 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
             SILENT,
             Problem::new("empty-response", "Response remained empty after two continuations"),
         ),
-        _ => return Ok(Outcome::Done),
+        _ => {
+            // Now that the session rests, there is time for it.
+            let session = turn.log.session.clone();
+            let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session)?));
+            let (system, history) = turn.engine.db.read(read).await?;
+            let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
+            turn.engine.ahead.prepare(&context, context.estimate());
+            return Ok(Outcome::Done);
+        }
     };
     *count += 1;
     if *count > MAX_NUDGES {
@@ -136,10 +177,30 @@ async fn latest(turn: &Turn) -> Result<String> {
 /// Gives up. A message that is still open is closed first.
 async fn fail(turn: &Turn, message: String, error: Problem, open: bool) -> Result<Outcome, End> {
     if open {
-        let end = StepEnd { message, error: Some(error.clone()), ..StepEnd::default() };
+        let id = message.clone();
+        let answer = turn.engine.db.read(move |db| message::assistant(db, &id)).await?;
+        let start = answer.and_then(|answer| answer.snapshot?.start);
+        let (snapshot, files) = compare(turn, start.as_deref()).await;
+        let end = StepEnd { message, error: Some(error.clone()), snapshot, files, ..StepEnd::default() };
         turn.log.tell(Change::StepFailed(Box::new(end))).await?;
     }
     Err(End::Failed(error))
+}
+
+fn store(turn: &Turn) -> Option<Store<'_>> {
+    let repository = turn.repository.as_ref().filter(|_| turn.takes_snapshots())?;
+    Some(turn.engine.snapshots.store(&turn.project.id, repository))
+}
+
+/// The files as they are now, and those that changed since `start`.
+async fn compare(turn: &Turn, start: Option<&str>) -> (Option<String>, Option<Vec<String>>) {
+    let Some(store) = store(turn) else { return (None, None) };
+    let now = turn.engine.snapshots.take(&store).await;
+    let files = match start.zip(now.as_deref()) {
+        Some((start, now)) => Some(store.changed(start, now).await),
+        None => None,
+    };
+    (now, files)
 }
 
 type Settled = (String, Result<Output, Failure>);
@@ -182,11 +243,9 @@ async fn attempt(
 ) -> Result<Try, End> {
     // Tools that run together stop together.
     let stop = turn.stop.child_token();
-    let store = turn.repository.as_ref().map(|repository| turn.engine.snapshots.store(&turn.project.id, repository));
-    let store = store.filter(|_| turn.takes_snapshots());
     let snapshot = async {
-        match &store {
-            Some(store) => turn.engine.snapshots.take(store).await,
+        match store(turn) {
+            Some(store) => turn.engine.snapshots.take(&store).await,
             None => None,
         }
     };
@@ -196,12 +255,18 @@ async fn attempt(
         let first = stream.next().await.transpose()?;
         Ok::<_, ai::AiError>((stream, first))
     };
-    let both = async { tokio::join!(first, snapshot) };
-    let (first, start) = tokio::select! {
-        biased;
-        () = stop.cancelled() => return Err(End::Interrupted),
-        both = both => both,
+    // Nothing if the user does not wait for the first word.
+    let first = async {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => None,
+            first = first => Some(first),
+        }
     };
+    let (first, start) = tokio::join!(first, snapshot);
+    if turn.engine.shutdown.is_cancelled() {
+        return Err(End::Interrupted);
+    }
 
     let mut answer = Answer {
         turn,
@@ -227,15 +292,24 @@ async fn attempt(
         snapshot: start.clone(),
         started,
     };
+    let too_long = |error: &ai::AiError| {
+        matches!(error.reason(), ai::AiErrorReason::ContextOverflow | ai::AiErrorReason::PayloadTooLarge)
+    };
+    let first = match first {
+        Some(Err(error)) if too_long(&error) => return Ok(Try::TooLong { error, begun: Box::new(begun) }),
+        first => first,
+    };
     turn.log.tell(begun).await?;
     answer.started = true;
 
     let mut work: Work = FuturesUnordered::new();
     let mut failure = None;
     let mut declined = false;
+    let unheard = first.is_none();
     match first {
-        Err(error) => failure = Some(error),
-        Ok((mut stream, first)) => {
+        None => {}
+        Some(Err(error)) => failure = Some(error),
+        Some(Ok((mut stream, first))) => {
             let mut next = first;
             loop {
                 if let Some(event) = next.take()
@@ -266,7 +340,7 @@ async fn attempt(
         }
     }
     let interrupted = stop.is_cancelled();
-    if failure.is_none() || answer.first_token {
+    if !unheard && failure.is_none() || answer.first_token {
         answer.close().await?;
         turn.log.tell(Change::Streamed { message: answer.message.clone() }).await?;
     }
@@ -292,14 +366,7 @@ async fn attempt(
         }
         None => None,
     };
-    let end = match &store {
-        Some(store) => turn.engine.snapshots.take(store).await,
-        None => None,
-    };
-    let files = match (&store, &start, &end) {
-        (Some(store), Some(start), Some(end)) => Some(store.changed(start, end).await),
-        _ => None,
-    };
+    let (snapshot, files) = compare(turn, start.as_deref()).await;
     let bill = answer.usage.as_ref().map(|usage| model.bill(Some(usage)));
     let (tokens, cost): (Option<Tokens>, Option<f64>) = bill.unzip();
     let finish = answer.finish.as_ref();
@@ -310,7 +377,7 @@ async fn attempt(
         error: error.clone(),
         cost,
         tokens,
-        snapshot: end,
+        snapshot,
         files,
     };
     let change = if error.is_some() { Change::StepFailed(Box::new(end)) } else { Change::StepEnded(Box::new(end)) };

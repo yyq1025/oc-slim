@@ -97,6 +97,12 @@ impl Write<'_> {
         Ok(seq)
     }
 
+    /// The number of the last event of `aggregate`.
+    pub fn last_number(&self, aggregate: &str) -> Result<i64> {
+        let query = "SELECT seq FROM event_sequence WHERE aggregate_id = ?1";
+        Ok(self.transaction.query_row(query, [aggregate], |row| row.get(0))?)
+    }
+
     /// An event without a place in a history.
     pub fn announce(&mut self, event: Event) {
         self.events.push(event);

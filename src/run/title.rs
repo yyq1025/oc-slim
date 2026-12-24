@@ -117,7 +117,7 @@ async fn ask(turn: &Turn, model: &Chosen, system: Option<&str>, text: &str) -> R
 /// What the model is asked, unless the user has said nothing yet.
 fn question(history: &[(String, Message)], title: Option<&str>) -> Option<String> {
     let mut said = history.iter().filter_map(|(_, message)| match message {
-        Message::User { text } => Some(format!("User: {}", text.trim())),
+        Message::User(user) => Some(format!("User: {}", user.text.trim())),
         Message::Assistant(answer) => {
             let texts = answer.content.iter().filter_map(|part| match part {
                 message::Part::Text { text, .. } if !text.trim().is_empty() => Some(text.trim()),
@@ -129,7 +129,7 @@ fn question(history: &[(String, Message)], title: Option<&str>) -> Option<String
         _ => None,
     });
     let first = history.iter().find_map(|(_, message)| match message {
-        Message::User { text } => Some(text.as_str()),
+        Message::User(user) => Some(user.text.as_str()),
         _ => None,
     })?;
     let Some(title) = title else {

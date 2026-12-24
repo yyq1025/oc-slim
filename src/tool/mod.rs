@@ -1,15 +1,16 @@
 //! The tools of the agent. Each one checks its input, asks for approval and then acts.
 
 pub mod files;
-mod output;
+pub mod output;
 mod patch;
 mod question;
 mod read;
 mod search;
 mod shell;
+mod skill;
+mod subagent;
 mod write;
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::event::Event;
 use crate::input;
+use crate::lock::Locks;
 use crate::paths::Paths;
 use crate::permission::{Asker, Refusal, Source, Wish, never};
 use crate::run::Turn;
@@ -179,7 +181,7 @@ pub struct Tools {
 impl Tools {
     pub fn new(paths: &Paths) -> Self {
         let locks = Arc::new(Locks::default());
-        let later = ["skill", "subagent", "webfetch", "websearch", "execute"];
+        let later = ["webfetch", "websearch", "execute"];
         let mut tools: Vec<Box<dyn Tool>> = vec![
             Box::new(write::Edit { locks: locks.clone() }),
             Box::new(write::Write { locks }),
@@ -188,6 +190,8 @@ impl Tools {
             Box::new(question::Question),
             Box::new(read::Read),
             Box::new(shell::Shell),
+            Box::new(skill::Skill),
+            Box::new(subagent::Subagent),
         ];
         tools.extend(later.map(|name| Box::new(Later(name)) as Box<dyn Tool>));
         let definitions = serde_json::from_str(include_str!("definitions.json")).expect("the file is part of the code");
@@ -268,20 +272,5 @@ impl Tool for Later {
 
     async fn run(&self, _: &Call<'_>, _: Value) -> Result<Output, Failure> {
         Err(Failure::new(format!("The {} tool is not available yet.", self.0)))
-    }
-}
-
-/// Lets only one tool at a time change a file.
-#[derive(Default)]
-struct Locks(Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>);
-
-impl Locks {
-    async fn lock(&self, path: &Path) -> tokio::sync::OwnedMutexGuard<()> {
-        let lock = {
-            let mut locks = self.0.lock().unwrap();
-            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
-            locks.entry(crate::git::real(path)).or_default().clone()
-        };
-        lock.lock_owned().await
     }
 }

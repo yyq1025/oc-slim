@@ -20,10 +20,15 @@ globset = "0.4.22"
 grep-matcher = "0.1.10"
 grep-regex = "0.1.15"
 grep-searcher = "0.1.18"
+httpdate = "1.0.4"
+icu_collator = "2.4.1"
+icu_locale_core = "2.4.0"
 ignore = "0.4.35"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 indexmap = { version = "2", features = ["serde"] }
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json", "serde"] }
-nix = { version = "0.32.0", features = ["signal"] }
+mime_guess = { version = "2.0.5", default-features = false }
+nix = { version = "0.32.0", features = ["feature", "signal"] }
 notify-debouncer-mini = "0.8"
 opencode-ai = "0.1.1"
 percent-encoding = "2.3"
@@ -32,6 +37,7 @@ rand = "0.10"
 regex = "1.13"
 rusqlite = { version = "0.44", features = ["bundled", "functions", "serde_json"] }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_with = { version = "3.25", default-features = false, features = ["macros"] }
 sha1 = "0.11"
@@ -43,7 +49,7 @@ thiserror = "2"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time", "sync", "fs"] }
 tokio-rusqlite = "0.11"
 tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip"] }
 tracing = "0.1"
@@ -53,6 +59,7 @@ tree-sitter-bash = "0.25.1"
 unicode-normalization = "0.1.26"
 url = "2.5"
 uuid = { version = "1", features = ["serde", "v4"] }
+walkdir = "2.5"
 
 [lints.rust]
 unsafe_code = "forbid"

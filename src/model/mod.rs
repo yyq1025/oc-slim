@@ -13,11 +13,14 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::Entry;
+use crate::run::Estimate;
 use crate::session::{Model, Tokens};
 
 /// Used when a model does not say how much it can write, and the most that is ever asked for.
 const DEFAULT_OUTPUT: u64 = 32_000;
 const MAX_OUTPUT: u64 = 256_000;
+/// This much is asked for even when there seems to be no room.
+const MIN_OUTPUT: u64 = 1024;
 
 /// A company or a server that runs models.
 #[derive(Debug, Clone, Deserialize)]
@@ -70,6 +73,7 @@ struct Variant {
 #[serde(default)]
 struct Limit {
     context: u64,
+    input: u64,
     output: u64,
 }
 
@@ -223,6 +227,32 @@ impl Catalog {
         }
     }
 
+    /// Reads `provider/model` or `provider/model#variant`, as a model writes it.
+    pub fn named(&self, text: &str) -> Result<Model, String> {
+        let wrong =
+            || format!("Invalid model \"{text}\". Use \"providerID/modelID\" or \"providerID/modelID#variant\".");
+        let (path, variant) = text.split_once('#').map_or((text, None), |(path, variant)| (path, Some(variant)));
+        let (provider, id) = path.split_once('/').ok_or_else(wrong)?;
+        if provider.is_empty() || id.is_empty() || variant == Some("") {
+            return Err(wrong());
+        }
+        let Some(found) = self.model(provider, id) else {
+            return Err(format!("Model \"{path}\" is not available. Use the models tool to see what is available."));
+        };
+        let known: Vec<_> = variants(&found).into_iter().map(|variant| variant.id).collect();
+        match variant {
+            Some(_) if known.is_empty() => {
+                return Err(format!("Model \"{path}\" has no variants. Omit the variant."));
+            }
+            Some(variant) if !known.iter().any(|id| id == variant) => {
+                let known = known.join(", ");
+                return Err(format!("Variant \"{variant}\" is not available for \"{path}\". Available: {known}."));
+            }
+            _ => {}
+        }
+        Ok(Model { id: id.to_owned(), provider: provider.to_owned(), variant: variant.map(str::to_owned) })
+    }
+
     fn model(&self, provider: &str, id: &str) -> Option<Entrance> {
         let raw = self.providers.get(provider)?.models.get(id)?;
         serde_json::from_value::<Entrance>(raw.clone()).ok().filter(|model| !model.disabled)
@@ -315,14 +345,30 @@ impl Provider {
 }
 
 impl Chosen {
-    /// How much the model may write after `input` tokens. A little room is left, because nobody counts tokens exactly.
-    pub fn room(&self, input: u64) -> u64 {
-        let most = if self.limit.output == 0 { DEFAULT_OUTPUT } else { self.limit.output }.min(MAX_OUTPUT);
+    /// How much the model can write at most.
+    pub fn most_output(&self) -> u64 {
+        if self.limit.output == 0 { DEFAULT_OUTPUT } else { self.limit.output }.min(MAX_OUTPUT)
+    }
+
+    /// How much the model may write after a request of this size. `margin` percent of what it can read are left alone.
+    pub fn room(&self, size: Estimate, margin: u64) -> u64 {
+        let most = self.most_output();
         if self.limit.context == 0 {
             return most;
         }
-        let left = (self.limit.context * 99 / 100).saturating_sub(input * 115 / 100);
-        most.min(left.max(1024))
+        let used = size.counted + (size.guessed * 115).div_ceil(100);
+        let left = (self.limit.context * (100 - margin) / 100).saturating_sub(used);
+        most.min(left.max(MIN_OUTPUT))
+    }
+
+    /// How much the model can read, if anybody knows. What it can read altogether includes its answer.
+    pub fn window(&self) -> Option<u64> {
+        let Limit { context, input, .. } = self.limit;
+        match (context, input) {
+            (0, 0) => None,
+            (0, limit) | (limit, 0) => Some(limit),
+            (context, input) => Some(context.min(input)),
+        }
     }
 
     /// The tokens of a request and what they cost.

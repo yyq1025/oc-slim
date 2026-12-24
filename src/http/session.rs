@@ -41,7 +41,7 @@ pub async fn update(
 }
 
 pub async fn delete(State(app): super::State, Id(id): Id) -> Result<StatusCode> {
-    app.engine.delete(&app.sessions, id).await?;
+    app.engine.delete(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -52,7 +52,7 @@ pub struct Agent {
 }
 
 pub async fn agent(State(app): super::State, Id(id): Id, input::Json(body): input::Json<Agent>) -> Result<StatusCode> {
-    app.sessions.select_agent(id, body.agent).await?;
+    app.sessions.select_agent(id, body.agent, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -63,7 +63,7 @@ pub struct Choice {
 }
 
 pub async fn model(State(app): super::State, Id(id): Id, input::Json(body): input::Json<Choice>) -> Result<StatusCode> {
-    app.sessions.select_model(id, body.model).await?;
+    app.sessions.select_model(id, body.model, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

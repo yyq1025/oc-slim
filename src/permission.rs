@@ -206,6 +206,12 @@ impl Permissions {
         pending.iter().map(|pending| &pending.request).filter(|request| request.session == session).cloned().collect()
     }
 
+    /// What waits for an answer in one folder.
+    pub fn list_in(&self, location: &Location) -> Vec<Request> {
+        let pending = self.pending.lock().unwrap();
+        pending.iter().filter(|pending| pending.location == *location).map(|pending| pending.request.clone()).collect()
+    }
+
     pub fn find(&self, session: &str, id: &str) -> Result<Request> {
         let found = self.list(session).into_iter().find(|request| request.id == id);
         found.ok_or_else(|| Error::PermissionNotFound(id.to_owned()))

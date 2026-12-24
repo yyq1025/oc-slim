@@ -1,6 +1,6 @@
 //! What events do to the lines of the conversation.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::Model;
@@ -229,6 +229,59 @@ impl Line<'_> {
                 Err((error, content, metadata)) => ToolState::Error { input, error, content, metadata },
             };
         })
+    }
+
+    pub fn command_started(&self, db: &Connection, shell: &Value) -> Result<()> {
+        self.add(
+            db,
+            "shell",
+            json!({
+                "metadata": {"background": true},
+                "shellID": shell["id"],
+                "command": shell["command"],
+                "status": shell["status"],
+            }),
+        )
+    }
+
+    pub fn command_ended(&self, db: &Connection, shell: &Value, output: Value) -> Result<()> {
+        let mut changes = json!({"time": {"completed": self.now}, "status": shell["status"], "output": output});
+        if !shell["exit"].is_null() {
+            changes["exit"] = shell["exit"].clone();
+        }
+        db.execute(
+            "UPDATE session_message SET data = json_patch(data, ?3), time_updated = ?4
+             WHERE session_id = ?1 AND type = 'shell' AND data ->> '$.shellID' = ?2",
+            params![self.session, shell["id"].as_str(), changes, self.now],
+        )?;
+        Ok(())
+    }
+
+    /// The model starts to summarise the conversation.
+    pub fn compaction_started(&self, db: &Connection, reason: &str) -> Result<()> {
+        self.add(db, "compaction", json!({"status": "running", "reason": reason, "summary": ""}))
+    }
+
+    /// The summary is there, or it failed. `data` is everything there is to say about it.
+    pub fn compaction_ended(&self, db: &Connection, mut data: Value) -> Result<()> {
+        let running: Option<(String, Value)> = db
+            .prepare_cached(
+                "SELECT id, data FROM session_message WHERE session_id = ?1 AND type = 'compaction'
+                 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([self.session], |row| row.try_into())
+            .optional()?
+            .filter(|(_, data): &(String, Value)| data["status"] == "running");
+        let Some((id, running)) = running else { return self.add(db, "compaction", data) };
+        if let Some(fields) = data.as_object_mut() {
+            fields.retain(|_, value| !value.is_null());
+            fields.shift_insert(0, "time".to_owned(), running["time"].clone());
+        }
+        db.execute(
+            "UPDATE session_message SET data = ?2, time_updated = ?3 WHERE id = ?1",
+            params![id, data, self.now],
+        )?;
+        Ok(())
     }
 
     fn add_part(&self, db: &Connection, answer: &str, part: &Part) -> Result<()> {

@@ -1,7 +1,7 @@
 //! Changes files.
 
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -9,8 +9,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
-use super::{Call, Failure, Locks, Output, Tool, arguments, patch};
+use super::{Call, Failure, Output, Tool, arguments, patch};
 use crate::agent;
+use crate::lock::Locks;
 use crate::permission::{Refusal, Wish};
 
 const BOM: char = '\u{feff}';
@@ -49,7 +50,7 @@ struct WriteInput {
 }
 
 pub struct Write {
-    pub(super) locks: Arc<Locks>,
+    pub(super) locks: Arc<Locks<PathBuf>>,
 }
 
 #[async_trait]
@@ -61,7 +62,7 @@ impl Tool for Write {
     async fn run(&self, call: &Call<'_>, input: Value) -> Result<Output, Failure> {
         let WriteInput { path, content } = arguments(self.name(), input)?;
         let target = Target::new(call.turn, &path, call.turn.here(), Kind::File);
-        let _turn = self.locks.lock(&target.path).await;
+        let _turn = self.locks.lock(target.path.clone()).await;
         if let Some(wish) = outside(std::slice::from_ref(&target)) {
             call.ask(wish).await?;
         }
@@ -94,7 +95,7 @@ struct EditInput {
 }
 
 pub struct Edit {
-    pub(super) locks: Arc<Locks>,
+    pub(super) locks: Arc<Locks<PathBuf>>,
 }
 
 #[async_trait]
@@ -113,7 +114,7 @@ impl Tool for Edit {
             return Err(Failure::new("oldString must not be empty. Use write to create or overwrite a file."));
         }
         let target = Target::new(call.turn, &path, call.turn.here(), Kind::File);
-        let _turn = self.locks.lock(&target.path).await;
+        let _turn = self.locks.lock(target.path.clone()).await;
         if let Some(wish) = outside(std::slice::from_ref(&target)) {
             call.ask(wish).await?;
         }

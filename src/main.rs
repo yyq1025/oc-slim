@@ -1,4 +1,6 @@
 mod agent;
+mod attachment;
+mod command;
 mod config;
 mod db;
 mod error;
@@ -8,6 +10,10 @@ mod git;
 mod http;
 mod id;
 mod input;
+mod job;
+mod lock;
+mod markdown;
+mod media;
 mod model;
 mod paths;
 mod permission;
@@ -15,7 +21,9 @@ mod project;
 mod run;
 mod session;
 mod shell;
+mod skill;
 mod snapshot;
+mod sort;
 mod tool;
 
 use std::env;
@@ -72,7 +80,8 @@ async fn main() -> Result<()> {
     let address = format!("http://{}", listener.local_addr()?);
     let stop = CancellationToken::new();
     let config = Config::new(paths.clone(), projects.clone(), bus.clone())?;
-    let engine = run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), projects.clone());
+    let sessions = Arc::new(Sessions::new(db.clone(), projects));
+    let engine = run::Engine::new(db.clone(), bus.clone(), paths.clone(), config.clone(), sessions.clone());
     let app = App {
         password,
         here: env::current_dir()?,
@@ -81,7 +90,7 @@ async fn main() -> Result<()> {
         config,
         engine: engine.clone(),
         bus,
-        sessions: Sessions::new(db.clone(), projects),
+        sessions,
         stop: stop.clone(),
     };
 

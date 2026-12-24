@@ -15,12 +15,25 @@ pub enum Error {
     Input { problem: Mismatch, kind: &'static str },
     #[error("{0}")]
     Refused(String),
+    /// One field of the request names something that does not work.
+    #[error("{message}")]
+    Field { message: String, field: &'static str },
+    #[error("Cannot fork empty session: {0}")]
+    NothingToFork(String),
     #[error("{0}")]
     Cursor(&'static str),
     #[error("Session not found: {0}")]
     SessionNotFound(String),
+    #[error("Message not found: {message}")]
+    MessageNotFound { session: String, message: String },
+    #[error("Session is busy: {0}")]
+    Busy(String),
     #[error("Location not found: {0}")]
     LocationNotFound(String),
+    #[error("File not found: {0}")]
+    FileNotFound(String),
+    #[error("Directory not found: {0}")]
+    FolderNotFound(String),
     #[error("Permission request not found: {0}")]
     PermissionNotFound(String),
     #[error("Saved permission not found: {0}")]
@@ -29,6 +42,11 @@ pub enum Error {
     ShellNotFound(String),
     #[error("Command not found: {0}")]
     CommandNotFound(String),
+    /// The command is there, but it went wrong.
+    #[error("{message}")]
+    Command { name: String, message: String },
+    #[error("Instruction entry value is {actual} bytes; the limit is {most} bytes")]
+    TooLarge { actual: usize, most: usize },
     #[error("Agent not found: {0}")]
     AgentNotFound(String),
     #[error("Provider not found: {0}")]
@@ -42,6 +60,8 @@ pub enum Error {
     /// It does not fit what is there already.
     #[error("{message}")]
     Conflict { message: String, resource: String },
+    #[error("{message}")]
+    Unavailable { message: String, service: &'static str },
     #[error("Unsupported content-type: {0}")]
     ContentType(String),
     /// Our own fault. The client only gets a number that is also in the log.
@@ -81,12 +101,42 @@ impl IntoResponse for Error {
                 (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidRequestError", "message": message, "kind": kind}))
             }
             Self::Refused(_) => (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidRequestError", "message": message})),
+            Self::Field { field, .. } => {
+                (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidRequestError", "message": message, "field": field}))
+            }
+            Self::NothingToFork(_) => (
+                StatusCode::BAD_REQUEST,
+                json!({"_tag": "InvalidRequestError", "message": message, "kind": "empty_session"}),
+            ),
+            Self::MessageNotFound { session, message: id } => (
+                StatusCode::NOT_FOUND,
+                json!({"_tag": "MessageNotFoundError", "sessionID": session, "messageID": id, "message": message}),
+            ),
+            Self::Busy(id) => {
+                (StatusCode::CONFLICT, json!({"_tag": "SessionBusyError", "sessionID": id, "message": message}))
+            }
+            Self::Command { name, .. } => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"_tag": "CommandExecutionError", "command": name, "message": message}),
+            ),
+            Self::TooLarge { actual, most } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                json!({
+                    "_tag": "InstructionEntryValueTooLargeError",
+                    "actualBytes": actual,
+                    "maxBytes": most,
+                    "message": message,
+                }),
+            ),
             Self::Cursor(_) => (StatusCode::BAD_REQUEST, json!({"_tag": "InvalidCursorError", "message": message})),
             Self::SessionNotFound(id) => missing("SessionNotFoundError", "sessionID", id, message),
             Self::LocationNotFound(directory) => (
                 StatusCode::NOT_FOUND,
                 json!({"_tag": "LocationNotFoundError", "location": {"directory": directory}, "message": message}),
             ),
+            Self::FileNotFound(path) | Self::FolderNotFound(path) => {
+                missing("FileNotFoundError", "path", path, message)
+            }
             Self::PermissionNotFound(id) => missing("PermissionNotFoundError", "requestID", id, message),
             Self::PermissionSavedNotFound(id) => missing("PermissionSavedNotFoundError", "id", id, message),
             Self::ShellNotFound(id) => missing("ShellNotFoundError", "id", id, message),
@@ -103,6 +153,10 @@ impl IntoResponse for Error {
             Self::Conflict { resource, .. } => {
                 (StatusCode::CONFLICT, json!({"_tag": "ConflictError", "message": message, "resource": resource}))
             }
+            Self::Unavailable { service, .. } => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"_tag": "ServiceUnavailableError", "message": message, "service": service}),
+            ),
             Self::ContentType(_) => return (StatusCode::UNSUPPORTED_MEDIA_TYPE, message).into_response(),
             Self::Internal(error) => {
                 let reference = format!("err_{:08x}", rand::random::<u32>());

@@ -3,20 +3,31 @@
 //! At most one execution runs for a session. What has to be done is written to the database first (the doorbell), so
 //! that nothing is forgotten when the server dies in between.
 
+mod ahead;
+mod background;
+mod compaction;
+mod estimate;
+mod fork;
+mod generate;
 mod instructions;
+mod relocate;
 mod request;
+mod rewind;
+mod send;
+mod slash;
 mod step;
+mod subagent;
 mod title;
+mod turn_diff;
 
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use opencode_ai as ai;
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -29,17 +40,24 @@ use crate::event::Bus;
 use crate::form::Forms;
 use crate::git::Repository;
 use crate::id;
+use crate::job::{self, Jobs, Work};
+use crate::lock::Locks;
 use crate::model::Catalog;
 use crate::paths::Paths;
-use crate::permission::Permissions;
+use crate::permission::{Permissions, judge};
 use crate::project::{Location, Project, Projects};
-use crate::session::change::{Reason, StepEnd, record};
-use crate::session::inbox::{self, Delivery, Item, Prompt, Waiting};
+use crate::session::change::{Place, Reason, StepEnd, Trigger, record};
+use crate::session::inbox::{self, Delivery, Item, Next, Reach, Waiting};
 use crate::session::message::{self, Problem};
-use crate::session::{self, Change, Rule, Session, Sessions};
+use crate::session::{self, Change, Effect, Rule, Session, Sessions};
 use crate::shell::Shells;
 use crate::snapshot::Snapshots;
 use crate::tool::{Definition, Tools};
+use ahead::Ahead;
+pub use background::{Note, Wanted};
+use compaction::{Cause, Context};
+pub use estimate::Estimate;
+pub use send::{Extras, MentionedAgent, NamedSkill, Send};
 use step::Outcome;
 
 /// After this many crashes in a row a session is not continued any more. It may well be what crashes the server.
@@ -62,15 +80,22 @@ pub struct Engine {
     pub paths: Paths,
     pub config: Arc<Config>,
     pub projects: Arc<Projects>,
+    pub sessions: Arc<Sessions>,
     pub permissions: Permissions,
     pub forms: Forms,
     pub shells: Arc<Shells>,
     pub snapshots: Snapshots,
     pub tools: Tools,
+    pub jobs: Jobs,
+    /// The variables that commands of a session see instead of those of the server.
+    environments: Mutex<HashMap<String, Vec<(String, String)>>>,
     client: ai::Client,
     active: Mutex<HashMap<String, Active>>,
     /// Sessions whose title is being thought up.
     titles: Mutex<HashSet<String>>,
+    ahead: Ahead,
+    /// Sessions whose files are being taken back, or that go on from there.
+    rewinding: Locks<String>,
     /// Sessions that will be gone in a moment.
     deleting: Mutex<HashSet<String>>,
     shutdown: CancellationToken,
@@ -83,6 +108,8 @@ struct Active {
     stop: CancellationToken,
     /// Something new came in the meantime, so have another look before going to rest.
     again: bool,
+    /// The parent of this subagent does not want to hear how it ends.
+    silent: bool,
     finished: CancellationToken,
 }
 
@@ -138,31 +165,18 @@ impl Log {
 }
 
 /// What the agent needs to know for one request. Settings may change between two of them.
+#[derive(Clone)]
 pub struct Turn {
     pub engine: Arc<Engine>,
     pub log: Log,
     pub stop: CancellationToken,
-    session: Session,
+    pub session: Session,
     pub project: Project,
     repository: Option<Repository>,
-    entries: Arc<Vec<Entry>>,
+    pub entries: Arc<Vec<Entry>>,
     pub agent: Agent,
-    catalog: Catalog,
+    pub catalog: Catalog,
     pub rules: Arc<[Rule]>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename = "object")]
-pub struct Send {
-    id: Option<String>,
-    text: String,
-    metadata: Option<session::Metadata>,
-    delivery: Option<Delivery>,
-    /// Whether the agent should start working on it. It does unless told otherwise.
-    resume: Option<bool>,
-    files: Option<Vec<Value>>,
-    agents: Option<Vec<Value>>,
-    skills: Option<Vec<Value>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -177,17 +191,28 @@ fn ring(write: &Write, session: &str, on: bool) -> Result<bool> {
     Ok(rang > 0)
 }
 
+/// Takes note of the doorbell. While files are rewound nobody hears it.
+fn answer(write: &Write, session: &str) -> Result<bool> {
+    let heard = write
+        .execute("UPDATE session_v2 SET doorbell = 0 WHERE id = ?1 AND doorbell = 1 AND revert IS NULL", [session])?;
+    Ok(heard > 0)
+}
+
 impl Engine {
-    pub fn new(db: Database, bus: Bus, paths: Paths, config: Arc<Config>, projects: Arc<Projects>) -> Arc<Self> {
+    pub fn new(db: Database, bus: Bus, paths: Paths, config: Arc<Config>, sessions: Arc<Sessions>) -> Arc<Self> {
         Arc::new(Self {
             permissions: Permissions::new(db.clone(), bus.clone()),
             forms: Forms::new(bus.clone()),
             shells: Shells::new(bus.clone()),
             snapshots: Snapshots::new(&paths.data, &paths.home),
             tools: Tools::new(&paths),
+            jobs: Jobs::default(),
+            environments: Mutex::default(),
             client: ai::Client::default_http(),
             active: Mutex::default(),
             titles: Mutex::default(),
+            ahead: Ahead::default(),
+            rewinding: Locks::default(),
             deleting: Mutex::default(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
@@ -195,7 +220,8 @@ impl Engine {
             bus,
             paths,
             config,
-            projects,
+            projects: sessions.projects.clone(),
+            sessions,
         })
     }
 
@@ -208,70 +234,6 @@ impl Engine {
         Ok(Log { db: self.db.clone(), session: id.into(), location })
     }
 
-    /// Puts a message into the inbox and wakes the agent. Sending the same ID twice does nothing the second time.
-    pub async fn send(self: &Arc<Self>, session: &str, send: Send) -> Result<Waiting> {
-        for (name, list) in [("files", &send.files), ("agents", &send.agents), ("skills", &send.skills)] {
-            if list.as_ref().is_some_and(|list| !list.is_empty()) {
-                return Err(Error::Refused(format!("Messages with {name} are not supported yet")));
-            }
-        }
-        let log = self.log(session).await?;
-        let id = send.id.unwrap_or_else(|| id::ascending("msg"));
-        let prompt = Prompt { text: send.text, metadata: send.metadata };
-        let payload = serde_json::to_value(prompt)?;
-        let item = Item { kind: "user".to_owned(), payload, delivery: send.delivery.unwrap_or(Delivery::Steer) };
-        let wake = send.resume != Some(false);
-        let waiting = self
-            .db
-            .write(move |write| {
-                if let Some(known) = known(write, &log.session, &id)? {
-                    return Ok(known);
-                }
-                log.record(write, Change::Enqueued { id: id.clone(), item })?;
-                if wake {
-                    ring(write, &log.session, true)?;
-                }
-                inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the message is gone").into())
-            })
-            .await?;
-        if wake {
-            self.poke(session, Start::Fresh);
-        }
-        Ok(waiting)
-    }
-
-    pub async fn withdraw(&self, session: &str, id: String) -> Result<()> {
-        let log = self.log(session).await?;
-        self.db
-            .write(move |write| match inbox::find(write, &id)? {
-                Some(waiting) if *waiting.session == *log.session => log.record(write, Change::Cancelled { id }),
-                _ => Ok(()),
-            })
-            .await
-    }
-
-    pub async fn redeliver(self: &Arc<Self>, session: &str, id: String, delivery: Delivery) -> Result<()> {
-        let log = self.log(session).await?;
-        let changed = self.db.write(move |write| match inbox::find(write, &id)? {
-            Some(waiting) if *waiting.session == *log.session => {
-                if waiting.item.delivery == delivery {
-                    return Ok(false);
-                }
-                log.record(write, Change::DeliveryChanged { id, delivery })?;
-                Ok(true)
-            }
-            _ => {
-                let name = if delivery == Delivery::Steer { "steer" } else { "queue" };
-                let message = format!("Pending input cannot change to {name}: {id}");
-                Err(Error::Conflict { message, resource: id })
-            }
-        });
-        if changed.await? {
-            self.poke(session, Start::Fresh);
-        }
-        Ok(())
-    }
-
     /// Makes sure that somebody looks at the session.
     fn poke(self: &Arc<Self>, session: &str, start: Start) {
         let mut active = self.active.lock().unwrap();
@@ -279,11 +241,11 @@ impl Engine {
             active.again = true;
             return;
         }
-        if self.shutdown.is_cancelled() {
+        if self.shutdown.is_cancelled() || self.deleting.lock().unwrap().contains(session) {
             return;
         }
         let stop = self.shutdown.child_token();
-        let entry = Active { stop: stop.clone(), again: false, finished: CancellationToken::new() };
+        let entry = Active { stop: stop.clone(), again: false, silent: false, finished: CancellationToken::new() };
         active.insert(session.to_owned(), entry);
         self.tasks.spawn(self.clone().work(session.to_owned(), stop, start));
     }
@@ -303,7 +265,7 @@ impl Engine {
                 active.remove(&session);
                 return;
             }
-            entry.again = false;
+            (entry.again, entry.silent) = (false, false);
             entry.stop = self.shutdown.child_token();
             (stop, start) = (entry.stop.clone(), Start::Fresh);
         }
@@ -314,15 +276,13 @@ impl Engine {
         let log = self.log(session).await?;
         let begin = log.clone();
         let begun = self.db.write(move |write| {
-            if !ring(write, &begin.session, false)? && start == Start::Fresh {
-                return Ok(false);
+            if !answer(write, &begin.session)? && start == Start::Fresh {
+                return Ok(None);
             }
             begin.record(write, Change::Started {})?;
-            Ok(true)
+            Ok(Some(write.last_number(&begin.session)?))
         });
-        if !begun.await? {
-            return Ok(());
-        }
+        let Some(begun) = begun.await? else { return Ok(()) };
         let end = match self.drain(&log, stop, start).await {
             Ok(()) => Change::Succeeded {},
             Err(End::Failed(error)) => Change::Failed { error },
@@ -331,48 +291,137 @@ impl Engine {
                 Change::Interrupted { reason }
             }
         };
-        log.tell(end).await
+        self.finish(&log, end, begun).await
     }
 
     /// Works until no message waits any more.
     async fn drain(self: &Arc<Self>, log: &Log, stop: &CancellationToken, start: Start) -> Result<(), End> {
         self.settle(log).await?;
+        // The session may move while it works.
+        let mut log = log.clone();
         // The number of the next request in this turn; nothing between two turns.
         let mut step = (start == Start::Continue).then_some(1);
+        let mut entering = true;
         let mut nudges = step::Nudges::default();
         loop {
-            let between = step.is_none();
+            let reach = match step {
+                None => Reach::All,
+                Some(_) if entering => Reach::Tasks,
+                Some(_) => Reach::None,
+            };
             let session = log.session.clone();
-            let waits = self.db.read(move |db| Ok(!inbox::next(db, &session, between)?.is_empty())).await?;
-            if between && !waits {
-                let session = log.session.clone();
-                match self.db.write(move |write| ring(write, &session, false)).await? {
-                    true => continue,
-                    false => return Ok(()),
+            match self.db.read(move |db| inbox::next(db, &session, reach)).await? {
+                Next::Task(task) => {
+                    self.do_task(&mut log, stop, task).await?;
+                    continue;
                 }
+                Next::Nothing if step.is_none() => {
+                    let session = log.session.clone();
+                    match self.db.write(move |write| ring(write, &session, false)).await? {
+                        true => continue,
+                        false => return Ok(()),
+                    }
+                }
+                _ => {}
             }
-            let turn = self.turn(log, stop).await?;
+            let turn = self.turn(&log, stop).await?;
             let parts = instructions::read(&turn)?;
             let promote = log.clone();
             let deliver = self.db.write(move |write| {
                 instructions::update(write, &promote, &parts)?;
-                let waiting = inbox::next(write, &promote.session, between)?;
+                let Next::Messages(waiting) = inbox::next(write, &promote.session, reach)? else { return Ok(false) };
                 waiting
                     .iter()
                     .try_for_each(|waiting| promote.record(write, Change::Delivered { id: waiting.id.clone() }))?;
-                Ok(waiting.len())
+                Ok(true)
             });
-            if deliver.await? > 0 {
+            if deliver.await? {
                 step = Some(1);
                 nudges = step::Nudges::default();
                 self.name(&turn);
             }
             let Some(number) = step else { continue };
+            entering = false;
             step = match step::run(&turn, number, &mut nudges).await? {
                 Outcome::GoOn => Some(number + 1),
                 Outcome::Done => None,
             };
         }
+    }
+
+    /// Does something between two steps that the model has no part in.
+    async fn do_task(self: &Arc<Self>, log: &mut Log, stop: &CancellationToken, task: Waiting) -> Result<(), End> {
+        let place = match task.item.kind.as_str() {
+            inbox::MOVE => Some(serde_json::from_value::<Place>(task.item.payload).map_err(Error::from)?),
+            _ => None,
+        };
+        let next = match &place {
+            Some(place) => Change::Moved(place.clone()),
+            None => Change::CompactionStarted { reason: Trigger::Manual, input: Some(task.id.clone()) },
+        };
+        let (begin, id) = (log.clone(), task.id.clone());
+        let begun = self.db.write(move |write| {
+            // It may have been withdrawn in the meantime.
+            if inbox::find(write, &id)?.is_none() {
+                return Ok(false);
+            }
+            begin.record(write, Change::Delivered { id })?;
+            begin.record(write, next)?;
+            Ok(true)
+        });
+        if !begun.await? {
+            return Ok(());
+        }
+        if let Some(place) = place {
+            log.location = place.location;
+            return Ok(());
+        }
+        // A summary that fails does not keep the other messages waiting.
+        match self.summarise(log, stop, Cause::Wanted(task.id)).await {
+            Err(End::Failed(_)) => Ok(()),
+            result => result,
+        }
+    }
+
+    async fn summarise(self: &Arc<Self>, log: &Log, stop: &CancellationToken, cause: Cause) -> Result<(), End> {
+        let read = async {
+            let turn = self.turn(log, stop).await?;
+            let model = step::model(&turn)?;
+            let (parts, session) = (instructions::read(&turn)?, log.session.clone());
+            let read = self.db.read(move |db| instructions::preview(db, &session, &parts));
+            let (system, _, history) = read.await?;
+            Ok::<_, End>((turn, model, system, history))
+        };
+        let (turn, model, system, history) = match read.await {
+            Ok(read) => read,
+            Err(end) => {
+                compaction::give_up(log, &cause, &end, None).await?;
+                return Err(end);
+            }
+        };
+        let tools = self.definitions(&turn);
+        let context = Context { turn: &turn, model: &model, tools: &tools, system: &system, history: &history };
+        compaction::run(&context, cause).await
+    }
+
+    /// Asks for a summary of the conversation. Sending the same ID twice does nothing the second time.
+    pub async fn compact(self: &Arc<Self>, session: &str, id: Option<String>, delivery: Delivery) -> Result<Waiting> {
+        let log = self.log(session).await?;
+        let id = id.unwrap_or_else(|| id::ascending("msg"));
+        let item = Item { kind: inbox::COMPACTION.to_owned(), payload: json!({}), delivery };
+        let _turn = self.rewinding.lock(session.to_owned()).await;
+        let waiting = self.db.write(move |write| {
+            if let Some(known) = send::known(write, &log.session, &id, inbox::COMPACTION, "Compaction input")? {
+                return Ok(known);
+            }
+            rewind::commit(write, &log)?;
+            record(write, &log.session, None, Change::Enqueued { id: id.clone(), item })?;
+            ring(write, &log.session, true)?;
+            inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the request is gone").into())
+        });
+        let waiting = waiting.await?;
+        self.poke(session, Start::Fresh);
+        Ok(waiting)
     }
 
     /// Reads everything a request depends on.
@@ -423,6 +472,11 @@ impl Engine {
                 };
                 log.record(write, failed)?;
             }
+            for (id, reason) in message::unfinished_summaries(write, &log.session)? {
+                let error = Problem::new("compaction.interrupted", "Compaction was interrupted");
+                let input = Some(id);
+                log.record(write, Change::CompactionFailed { reason, input, error, cost: None, tokens: None })?;
+            }
             if let Some((message, answer)) = message::latest_assistant(write, &log.session)?
                 && answer.time.completed.is_none()
             {
@@ -460,9 +514,9 @@ impl Engine {
 
     /// Deletes a session and those that were started from it. The work on them is stopped first, and new messages are
     /// refused from then on, so that nothing is written about a session that is gone.
-    pub async fn delete(self: &Arc<Self>, sessions: &Sessions, id: String) -> Result<()> {
-        sessions.get(&id).await?;
-        let family = sessions.family(&id).await?;
+    pub async fn delete(self: &Arc<Self>, id: String) -> Result<()> {
+        self.sessions.get(&id).await?;
+        let family = self.sessions.family(&id).await?;
         self.deleting.lock().unwrap().extend(family.iter().cloned());
         for id in &family {
             if let Some(active) = self.active.lock().unwrap().get(id) {
@@ -471,12 +525,35 @@ impl Engine {
         }
         for id in &family {
             let _ = tokio::time::timeout(FAREWELL, self.rest(id)).await;
+        }
+        for job in self.jobs.list().iter().filter(|job| family.contains(&job.session)) {
+            match job.work {
+                Work::Shell { .. } => {
+                    let _ = tokio::time::timeout(FAREWELL, self.cancel_job(&job.id, false)).await;
+                }
+                Work::Subagent { .. } => self.drop_job(&job.id).await?,
+            }
+        }
+        for id in &family {
             self.permissions.reject_all(id);
             self.forms.dismiss_all(id);
+            self.environments.lock().unwrap().remove(id);
+            self.ahead.take(id);
         }
-        let deleted = sessions.delete(id).await;
+        let deleted = self.sessions.delete(id).await;
         self.deleting.lock().unwrap().retain(|id| !family.contains(id));
         deleted
+    }
+
+    /// Whatever comes of the work on this subagent, its parent is not told.
+    fn silence(&self, session: &str) {
+        if let Some(active) = self.active.lock().unwrap().get_mut(session) {
+            active.silent = true;
+        }
+    }
+
+    fn is_silent(&self, session: &str) -> bool {
+        self.active.lock().unwrap().get(session).is_some_and(|active| active.silent)
     }
 
     /// The sessions that are being worked on.
@@ -504,31 +581,48 @@ impl Engine {
 
     /// Continues what the last server left behind.
     pub async fn resume(self: &Arc<Self>) -> Result<()> {
+        let mut subagents = vec![];
+        for job in self.db.read(job::left_behind).await? {
+            match &job.work {
+                Work::Shell { .. } => self.give_up_command(job).await?,
+                Work::Subagent { child, .. } => {
+                    if self.sessions.get(child).await.is_err() || self.sessions.get(&job.session).await.is_err() {
+                        self.db.write(move |write| job.forget(write)).await?;
+                        continue;
+                    }
+                    subagents.push(child.clone());
+                    self.jobs.add(job, None);
+                }
+            }
+        }
         let found = self.db.read(|db| {
             let mut statement = db.prepare(
                 "SELECT id, time_suspended IS NOT NULL, resume_attempts FROM session_v2
-                 WHERE time_suspended IS NOT NULL OR doorbell = 1",
+                 WHERE time_suspended IS NOT NULL OR doorbell = 1 OR id IN (SELECT child_session_id FROM job)",
             )?;
             let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
             Ok(rows.collect::<Result<Vec<(String, bool, i64)>, _>>()?)
         });
-        for (id, claimed, attempts) in found.await? {
+        let mut found = found.await?;
+        found.sort_by_key(|(id, ..)| !subagents.contains(id));
+        for (id, claimed, attempts) in found {
+            // Somebody waits for the result of a subagent, even if it was cut off before its first word.
+            let claimed = claimed || subagents.contains(&id);
             if !claimed {
                 self.poke(&id, Start::Fresh);
                 continue;
             }
             let log = self.log(&id).await?;
-            let given_up = attempts >= MAX_RESUMES;
-            if given_up {
+            if attempts >= MAX_RESUMES {
                 self.settle(&log).await?;
+                let bell = id.clone();
+                self.db.write(move |write| ring(write, &bell, false)).await?;
+                let error =
+                    Problem::aborted("Execution was interrupted repeatedly and will not be resumed automatically.");
+                self.finish(&log, Change::Failed { error }, 0).await?;
+                continue;
             }
             let write = move |write: &mut Write| {
-                if given_up {
-                    ring(write, &log.session, false)?;
-                    let error =
-                        Problem::aborted("Execution was interrupted repeatedly and will not be resumed automatically.");
-                    return log.record(write, Change::Failed { error });
-                }
                 write.execute(
                     "UPDATE session_v2 SET resume_attempts = resume_attempts + 1 WHERE id = ?1",
                     [&*log.session],
@@ -537,9 +631,7 @@ impl Engine {
                 log.record(write, Change::Synthetic { text, description, metadata: Some(json!({"notice": "restart"})) })
             };
             self.db.write(write).await?;
-            if !given_up {
-                self.poke(&id, Start::Continue);
-            }
+            self.poke(&id, Start::Continue);
         }
         Ok(())
     }
@@ -555,43 +647,56 @@ impl Engine {
     }
 
     fn definitions(&self, turn: &Turn) -> Vec<Definition> {
-        self.tools.definitions(&turn.rules, &turn.shell())
+        let mut tools = self.tools.definitions(&turn.rules, &turn.shell());
+        let Some(tool) = tools.iter_mut().find(|tool| tool.name == "subagent") else { return tools };
+        let mut agents: Vec<_> = agent::all(&turn.entries, &self.paths.home).into_values().collect();
+        agents.retain(|agent| {
+            let resource = std::slice::from_ref(&agent.id);
+            agent.mode != crate::config::settings::Mode::Primary
+                && !agent.hidden
+                && judge(&turn.rules, &[], "subagent", resource) != Effect::Deny
+        });
+        agents.sort_by(|a, b| crate::sort::by_name(&a.id, &b.id));
+        if !agents.is_empty() {
+            tool.description.push_str("\n\nAvailable subagents:");
+        }
+        for agent in agents {
+            let usual = "This subagent should only be called when explicitly requested.";
+            let description = agent.description.as_deref().unwrap_or(usual);
+            tool.description.push_str(&format!("\n- {}: {description}", agent.id));
+        }
+        tools
     }
-}
-
-/// A message with this ID that waits or was delivered already.
-fn known(write: &Write, session: &str, id: &str) -> Result<Option<Waiting>> {
-    if let Some(waiting) = inbox::find(write, id)? {
-        return match waiting.session == session {
-            true => Ok(Some(waiting)),
-            false => Err(Error::Conflict {
-                message: format!("Prompt message ID conflicts with an existing durable record: {id}"),
-                resource: id.to_owned(),
-            }),
-        };
-    }
-    message::delivered(write, session, id)
 }
 
 impl Turn {
     /// The shell for commands.
     pub fn shell(&self) -> std::path::PathBuf {
-        let named = self.entries.iter().rev().find_map(|entry| match entry {
-            Entry::Document { info, .. } => info.shell.as_deref(),
+        shell_of(&self.entries)
+    }
+
+    /// A setting that may still change its name or go away.
+    pub fn experimental(&self, name: &str) -> Option<&Value> {
+        self.entries.iter().rev().find_map(|entry| match entry {
+            Entry::Document { info, .. } => info.experimental.as_ref()?.get(name),
             Entry::Directory { .. } => None,
-        });
-        crate::shell::choose(named)
+        })
     }
 
     fn takes_snapshots(&self) -> bool {
-        let wanted = self.entries.iter().rev().find_map(|entry| match entry {
-            Entry::Document { info, .. } => info.snapshots,
-            Entry::Directory { .. } => None,
-        });
-        wanted.unwrap_or(true)
+        rewind::is_wanted(&self.entries)
     }
 
     pub fn here(&self) -> &Path {
         Path::new(&self.log.location.directory)
     }
+}
+
+/// The shell these settings ask for.
+pub fn shell_of(entries: &[Entry]) -> std::path::PathBuf {
+    let named = entries.iter().rev().find_map(|entry| match entry {
+        Entry::Document { info, .. } => info.shell.as_deref(),
+        Entry::Directory { .. } => None,
+    });
+    crate::shell::choose(named)
 }

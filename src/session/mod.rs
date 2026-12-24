@@ -1,9 +1,12 @@
 //! Sessions as records: making, reading, changing and deleting them.
 
 pub mod change;
+mod fork;
 pub mod inbox;
+pub mod instruction;
 pub mod list;
 pub mod message;
+pub mod plain;
 mod transcript;
 
 use std::path::Path;
@@ -18,19 +21,33 @@ use crate::db::Database;
 use crate::error::{Error, Result};
 use crate::id;
 use crate::project::{Location, Projects, relative};
+use crate::snapshot::FileDiff;
 pub use change::Change;
 use change::{Created, record};
+pub use fork::boundary;
 pub use list::{Filter, Page, Paging};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Session.ID")]
 pub struct SessionId(#[serde(deserialize_with = "session_id")] pub String);
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename = "Session.Message.ID")]
+pub struct MessageId(#[serde(deserialize_with = "message_id")] pub String);
+
 fn session_id<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    starting_with("ses", input)
+}
+
+fn message_id<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    starting_with("msg_", input)
+}
+
+fn starting_with<'de, D: Deserializer<'de>>(start: &str, input: D) -> Result<String, D::Error> {
     let id = String::deserialize(input)?;
-    match id.starts_with("ses") {
+    match id.starts_with(start) {
         true => Ok(id),
-        false => Err(serde::de::Error::custom("Expected a string starting with \"ses\"")),
+        false => Err(serde::de::Error::custom(format!("Expected a string starting with \"{start}\""))),
     }
 }
 
@@ -58,7 +75,7 @@ impl Model {
 /// Notes of the client. The server only keeps them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Session.Metadata")]
-pub struct Metadata(Map<String, Value>);
+pub struct Metadata(pub Map<String, Value>);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Permission.Ruleset")]
@@ -87,6 +104,7 @@ pub struct Session {
     pub id: String,
     #[serde(rename = "parentID")]
     pub parent: Option<String>,
+    pub fork: Option<Fork>,
     #[serde(rename = "projectID")]
     pub project: String,
     pub agent: Option<AgentId>,
@@ -99,8 +117,42 @@ pub struct Session {
     pub subpath: Option<String>,
     pub metadata: Option<Metadata>,
     pub permissions: Option<Rules>,
-    pub revert: Option<Value>,
+    pub revert: Option<Revert>,
     pub location: Location,
+}
+
+/// Where the beginning of a session was copied from.
+#[derive(Debug, Clone, Serialize)]
+pub struct Fork {
+    #[serde(rename = "sessionID")]
+    pub session: String,
+    pub boundary: Boundary,
+}
+
+/// Up to which message a conversation was copied.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Boundary {
+    Before {
+        #[serde(rename = "messageID")]
+        message: String,
+    },
+    Through {
+        #[serde(rename = "messageID")]
+        message: String,
+    },
+}
+
+/// Files that were brought back to an earlier state.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Revert {
+    /// The first message that is taken back.
+    #[serde(rename = "messageID")]
+    pub message: String,
+    /// The files as they were, to undo it. Nothing if they were not touched.
+    pub snapshot: Option<String>,
+    pub files: Vec<FileDiff>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -142,6 +194,22 @@ pub struct New {
     permissions: Option<Rules>,
 }
 
+impl New {
+    /// A session that works for `parent`.
+    pub fn child(parent: &str, title: String, agent: String, model: Option<Model>) -> Self {
+        Self {
+            id: None,
+            parent: Some(SessionId(parent.to_owned())),
+            title: Some(title),
+            agent: Some(AgentId(agent)),
+            model,
+            location: None,
+            metadata: None,
+            permissions: None,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename = "object")]
 pub struct Update {
@@ -153,7 +221,7 @@ pub struct Update {
 
 pub struct Sessions {
     db: Database,
-    projects: Arc<Projects>,
+    pub projects: Arc<Projects>,
 }
 
 impl Sessions {
@@ -233,24 +301,24 @@ impl Sessions {
         self.db.write(change).await
     }
 
-    pub async fn select_agent(&self, id: String, agent: AgentId) -> Result<()> {
+    pub async fn select_agent(&self, id: String, agent: AgentId, place: Option<Location>) -> Result<()> {
         let change = move |write: &mut crate::db::Write| {
             let previous = get(write, &id)?.agent;
             if previous.as_ref() == Some(&agent) {
                 return Ok(());
             }
-            record(write, &id, None, Change::Agent { agent, previous })
+            record(write, &id, place, Change::Agent { agent, previous })
         };
         self.db.write(change).await
     }
 
-    pub async fn select_model(&self, id: String, model: Model) -> Result<()> {
+    pub async fn select_model(&self, id: String, model: Model, place: Option<Location>) -> Result<()> {
         let change = move |write: &mut crate::db::Write| {
             let previous = get(write, &id)?.model;
             if previous.as_ref() == Some(&model.clone().full()) {
                 return Ok(());
             }
-            record(write, &id, None, Change::Model { model, previous })
+            record(write, &id, place, Change::Model { model, previous })
         };
         self.db.write(change).await
     }
@@ -278,6 +346,18 @@ impl Sessions {
                     done += 1;
                 }
                 Ok(family)
+            })
+            .await
+    }
+
+    /// The sessions that were started from this one and work in `directory`.
+    pub async fn children_in(&self, id: &str, directory: &str) -> Result<Vec<String>> {
+        let (id, directory) = (id.to_owned(), directory.to_owned());
+        self.db
+            .read(move |db| {
+                let mut statement =
+                    db.prepare_cached("SELECT id FROM session_v2 WHERE parent_id = ?1 AND directory = ?2")?;
+                Ok(statement.query_map([id, directory], |row| row.get(0))?.collect::<Result<_, _>>()?)
             })
             .await
     }
@@ -319,6 +399,10 @@ fn session(row: &Row) -> rusqlite::Result<Session> {
     Ok(Session {
         id: row.get("id")?,
         parent: row.get("parent_id")?,
+        fork: row
+            .get::<_, Option<String>>("fork_session_id")?
+            .zip(parsed(row, "fork_boundary")?)
+            .map(|(session, boundary)| Fork { session, boundary }),
         project: row.get("project_id")?,
         agent: row.get::<_, Option<String>>("agent")?.map(AgentId),
         model: parsed::<Model>(row, "model")?.map(Model::full),

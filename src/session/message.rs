@@ -6,9 +6,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use serde_with::skip_serializing_none;
 
+use super::change::Trigger;
 use super::inbox::{Delivery, Item, Waiting};
-use super::{Model, Tokens};
+use super::instruction::{Hashes, State};
+use super::{Model, Tokens, plain};
+use crate::attachment::{Attachment, Mention};
 use crate::error::{Error, Result};
+use crate::project::Location;
 
 /// Something the provider wants back unchanged, such as the signature of its reasoning.
 pub type Native = Map<String, Value>;
@@ -54,18 +58,67 @@ impl From<crate::error::Error> for Problem {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Message {
-    User {
-        text: String,
-    },
+    User(Box<User>),
     Synthetic {
         text: String,
     },
     System {
         text: String,
     },
+    #[serde(rename = "location-switched")]
+    Moved {
+        location: Location,
+    },
     Assistant(Box<Assistant>),
+    Compaction(Box<Compaction>),
     #[serde(other)]
     Other,
+}
+
+/// What the user writes, with everything that comes along.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct User {
+    pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attachment>,
+    /// Agents the text mentions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<UsedSkill>,
+    pub metadata: Option<super::Metadata>,
+}
+
+/// A skill the user brings up. The text is only there the first time a message mentions it.
+#[skip_serializing_none]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsedSkill {
+    pub id: String,
+    pub name: String,
+    pub text: Option<String>,
+    pub mention: Option<Mention>,
+}
+
+/// A summary that takes the place of everything before it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Compaction {
+    status: String,
+    #[serde(default)]
+    pub summary: String,
+    metadata: Option<Value>,
+}
+
+impl Compaction {
+    pub fn is_completed(&self) -> bool {
+        self.status == "completed"
+    }
+
+    /// The newest messages from before the summary, word for word.
+    pub fn recent(&self) -> &str {
+        self.metadata.as_ref().and_then(|metadata| metadata["recent"].as_str()).unwrap_or_default()
+    }
 }
 
 #[skip_serializing_none]
@@ -222,30 +275,73 @@ fn select(db: &Connection, rest: &str, values: &[&dyn rusqlite::ToSql]) -> Resul
     Ok(found)
 }
 
-/// The whole conversation in order.
-pub fn all(db: &Connection, session: &str) -> Result<Vec<Value>> {
-    let rows = select(db, "WHERE session_id = ?1 ORDER BY seq", &[&session])?;
+/// The conversation as it stands: the latest summary and everything after it. Notices about instructions that are part
+/// of the system prompt by now are left out.
+pub fn current(db: &Connection, session: &str) -> Result<Vec<Value>> {
+    let summary: Option<i64> = db
+        .prepare_cached(
+            "SELECT MAX(seq) FROM session_message
+             WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.status' = 'completed'",
+        )?
+        .query_row([session], |row| row.get(0))?;
+    let epoch = State::load(db, session)?.map_or(i64::MAX, |state| state.epoch);
+    let mut rows = select(
+        db,
+        "WHERE session_id = ?1 AND seq >= ?2
+         AND NOT (type = 'system' AND seq < ?3 AND data ->> '$.metadata.notice' IS 'instructions') ORDER BY seq",
+        &[&session, &summary.unwrap_or(0), &epoch],
+    )?;
+    if summary.is_some()
+        && let Some((seq, first)) = rows.first_mut()
+        && let Some(keep) = first["metadata"]["keepID"].as_str()
+    {
+        let kept = select(
+            db,
+            "WHERE session_id = ?1 AND seq < ?2
+             AND seq >= (SELECT seq FROM session_message WHERE id = ?3 AND session_id = ?1) ORDER BY seq",
+            &[&session, seq, &keep],
+        )?;
+        let kept: Vec<Message> =
+            kept.into_iter().map(|(_, message)| serde_json::from_value(message)).collect::<Result<_, _>>()?;
+        first["metadata"]["recent"] = plain::join(&kept).into();
+    }
     Ok(rows.into_iter().map(|(_, message)| message).collect())
 }
 
-/// What the model is told of the conversation. Notices about instructions that are part of the system prompt by now are
-/// left out.
+/// What the model is told of the conversation.
 pub fn history(db: &Connection, session: &str) -> Result<Vec<(String, Message)>> {
-    let since: Option<i64> = db
-        .prepare_cached("SELECT epoch_start FROM instruction_state WHERE session_id = ?1")?
-        .query_map([session], |row| row.get(0))?
-        .next()
-        .transpose()?;
-    let rows = select(
-        db,
-        "WHERE session_id = ?1 AND NOT (type = 'system' AND seq < ?2) ORDER BY seq",
-        &[&session, &since.unwrap_or(0)],
-    )?;
-    let typed = |(_, value): (i64, Value)| {
+    let typed = |value: Value| {
         let id = value["id"].as_str().unwrap_or_default().to_owned();
         Ok((id, serde_json::from_value(value)?))
     };
-    rows.into_iter().map(typed).collect()
+    current(db, session)?.into_iter().map(typed).collect()
+}
+
+/// One message of the session, with its place in the history.
+pub fn one(db: &Connection, session: &str, id: &str) -> Result<(i64, Value)> {
+    let found = select(db, "WHERE id = ?1 AND session_id = ?2", &[&id, &session])?.pop();
+    found.ok_or_else(|| Error::MessageNotFound { session: session.to_owned(), message: id.to_owned() })
+}
+
+/// All messages from the event `seq` on, with their places.
+pub fn since(db: &Connection, session: &str, seq: i64) -> Result<Vec<(i64, Value)>> {
+    select(db, "WHERE session_id = ?1 AND seq >= ?2 ORDER BY seq", &[&session, &seq])
+}
+
+/// What the notices after the event `from`, up to and including `to`, told about instructions.
+pub(super) fn notices(db: &Connection, session: &str, from: i64, to: i64) -> Result<Vec<(i64, Hashes)>> {
+    let mut statement = db.prepare_cached(
+        "SELECT seq, data -> '$.metadata.instructionDelta' FROM session_message
+         WHERE session_id = ?1 AND type = 'system' AND seq > ?2 AND seq <= ?3
+         AND data ->> '$.metadata.notice' = 'instructions' ORDER BY seq",
+    )?;
+    let rows = statement.query_map(params![session, from, to], |row| Ok((row.get(0)?, row.get::<_, Value>(1)?)))?;
+    let mut found = vec![];
+    for row in rows {
+        let (seq, delta) = row?;
+        found.push((seq, serde_json::from_value(delta)?));
+    }
+    Ok(found)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -390,18 +486,25 @@ pub fn unsettled(db: &Connection, session: &str) -> Result<Vec<(String, ToolPart
     Ok(found)
 }
 
-/// A message of the user that is part of the conversation already, the way it once waited.
-pub fn delivered(db: &Connection, session: &str, id: &str) -> Result<Option<Waiting>> {
-    let Some((_, message)) = select(db, "WHERE id = ?1", &[&id])?.pop() else { return Ok(None) };
-    let owner: String = db.query_row("SELECT session_id FROM session_message WHERE id = ?1", [id], |row| row.get(0))?;
-    let Value::Object(mut payload) = message else { return Ok(None) };
+/// Summaries that nobody writes any more, the newest first.
+pub fn unfinished_summaries(db: &Connection, session: &str) -> Result<Vec<(String, Trigger)>> {
+    let mut statement = db.prepare_cached(
+        "SELECT id, data ->> '$.reason' = 'manual' FROM session_message
+         WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.status' = 'running' ORDER BY seq DESC",
+    )?;
+    let rows = statement
+        .query_map([session], |row| Ok((row.get(0)?, if row.get(1)? { Trigger::Manual } else { Trigger::Auto })))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A message that is part of the conversation already, the way it once waited.
+pub fn delivered(db: &Connection, id: &str) -> Result<Option<Waiting>> {
+    let Some((_, Value::Object(mut payload))) = select(db, "WHERE id = ?1", &[&id])?.pop() else { return Ok(None) };
+    let session = db.query_row("SELECT session_id FROM session_message WHERE id = ?1", [id], |row| row.get(0))?;
     let time = payload.shift_remove("time").unwrap_or_default();
     let kind = payload.shift_remove("type").unwrap_or_default();
     payload.shift_remove("id");
-    if owner != session || kind != "user" {
-        let message = format!("Prompt message ID conflicts with an existing durable record: {id}");
-        return Err(Error::Conflict { message, resource: id.to_owned() });
-    }
-    let item = Item { kind: "user".to_owned(), payload: payload.into(), delivery: Delivery::Steer };
-    Ok(Some(Waiting { id: id.to_owned(), session: owner, time, item }))
+    let kind = kind.as_str().unwrap_or_default().to_owned();
+    let item = Item { kind, payload: payload.into(), delivery: Delivery::Steer };
+    Ok(Some(Waiting { id: id.to_owned(), session, time, item }))
 }

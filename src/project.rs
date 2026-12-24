@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use regex::Regex;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
@@ -49,7 +49,7 @@ pub struct Project {
     /// The top folder of the working copy that was asked about.
     pub directory: PathBuf,
     /// The top folder of the main working copy.
-    canonical: PathBuf,
+    pub canonical: PathBuf,
     vcs: Option<&'static str>,
     /// The ID an older version gave this repository.
     previous: Option<String>,
@@ -80,6 +80,17 @@ impl Projects {
         let stored = project.clone();
         self.db.write(move |write| store(write, &stored)).await?;
         Ok(project)
+    }
+
+    /// All projects, the one used last first. Those whose folders are gone are only listed when asked for.
+    pub async fn list(&self, archived: bool) -> Result<Vec<Value>> {
+        self.db
+            .read(move |db| {
+                let query = format!("{INFO} WHERE ?1 OR time_archived IS NULL ORDER BY time_active DESC, id");
+                let mut statement = db.prepare_cached(&query)?;
+                Ok(statement.query_map([archived], shown)?.collect::<Result<_, _>>()?)
+            })
+            .await
     }
 
     /// The git repository of a project that `resolve` has just found.
@@ -232,41 +243,39 @@ fn projects_inside(write: &Write, folder: &Path, own: &str) -> Result<Vec<String
     Ok(inside)
 }
 
-/// A project the way clients see it.
+const INFO: &str = "SELECT id, worktree, vcs, name, icon_url, icon_url_override, icon_color, commands, time_created,
+    time_updated, time_active, time_archived, sandboxes FROM project";
+
 fn info(write: &Write, id: &str) -> Result<Value> {
-    Ok(write.query_row(
-        "SELECT id, worktree, vcs, name, icon_url, icon_url_override, icon_color, commands, time_created, time_updated,
-                time_active, time_archived, sandboxes FROM project WHERE id = ?1",
-        [id],
-        |row| {
-            let field = |name: &str| row.get::<_, Option<String>>(name).map(|value| value.map(Value::from));
-            let time = |name: &str| row.get::<_, Option<i64>>(name).map(|value| value.map(Value::from));
-            let parsed = |name: &str| row.get::<_, Option<Value>>(name);
-            let icon = object([
-                ("url", field("icon_url")?),
-                ("override", field("icon_url_override")?),
-                ("color", field("icon_color")?),
-            ]);
-            Ok(object([
-                ("id", field("id")?),
-                ("canonical", field("worktree")?),
-                ("vcs", field("vcs")?),
-                ("name", field("name")?),
-                ("icon", Some(icon).filter(|icon| icon != &json!({}))),
-                ("commands", parsed("commands")?),
-                (
-                    "time",
-                    Some(object([
-                        ("created", time("time_created")?),
-                        ("updated", time("time_updated")?),
-                        ("active", time("time_active")?),
-                        ("archived", time("time_archived")?),
-                    ])),
-                ),
-                ("sandboxes", parsed("sandboxes")?),
-            ]))
-        },
-    )?)
+    Ok(write.query_row(&format!("{INFO} WHERE id = ?1"), [id], shown)?)
+}
+
+/// A project the way clients see it.
+fn shown(row: &Row) -> rusqlite::Result<Value> {
+    let field = |name: &str| row.get::<_, Option<String>>(name).map(|value| value.map(Value::from));
+    let time = |name: &str| row.get::<_, Option<i64>>(name).map(|value| value.map(Value::from));
+    let parsed = |name: &str| row.get::<_, Option<Value>>(name);
+    let icon = object([
+        ("url", field("icon_url")?),
+        ("override", field("icon_url_override")?),
+        ("color", field("icon_color")?),
+    ]);
+    let time = object([
+        ("created", time("time_created")?),
+        ("updated", time("time_updated")?),
+        ("active", time("time_active")?),
+        ("archived", time("time_archived")?),
+    ]);
+    Ok(object([
+        ("id", field("id")?),
+        ("canonical", field("worktree")?),
+        ("vcs", field("vcs")?),
+        ("name", field("name")?),
+        ("icon", Some(icon).filter(|icon| icon != &json!({}))),
+        ("commands", parsed("commands")?),
+        ("time", Some(time)),
+        ("sandboxes", parsed("sandboxes")?),
+    ]))
 }
 
 fn object<const N: usize>(fields: [(&str, Option<Value>); N]) -> Value {

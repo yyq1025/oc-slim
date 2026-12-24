@@ -1,5 +1,6 @@
 //! Runs commands. Their output goes to a file, so that it outlives the command and never fills the memory.
 
+pub mod ending;
 pub mod parse;
 
 use std::collections::VecDeque;
@@ -86,6 +87,8 @@ pub struct Start {
     pub folder: PathBuf,
     pub location: Location,
     pub metadata: Map<String, Value>,
+    /// The variables the command starts with, if not those of the server.
+    pub base: Option<Vec<(String, String)>>,
     pub env: Vec<(String, String)>,
 }
 
@@ -131,6 +134,9 @@ impl Shells {
         let mut command = tokio::process::Command::new(&start.shell);
         if name(&start.shell) == "zsh" {
             command.args(["+o", "nomatch"]);
+        }
+        if let Some(base) = start.base {
+            command.env_clear().envs(base);
         }
         let mut child = command
             .arg("-c")
@@ -224,6 +230,14 @@ impl Shells {
         let commands = self.commands.lock().unwrap();
         let found = commands.iter().find(|(place, running)| place == location && running.info.borrow().id == id);
         found.map(|(_, running)| running.clone()).ok_or_else(|| Error::ShellNotFound(id.to_owned()))
+    }
+
+    /// Forgets a command and stops it.
+    pub fn remove(&self, location: &Location, id: &str) {
+        let Ok(running) = self.find(location, id) else { return };
+        self.commands.lock().unwrap().retain(|(_, other)| other.info.borrow().id != id);
+        self.bus.publish(Event::new("shell.deleted", json!({"id": id})).at(location.clone()));
+        running.stop();
     }
 
     pub fn running(&self, location: &Location) -> Vec<Info> {
