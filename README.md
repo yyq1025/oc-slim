@@ -120,7 +120,7 @@ Lines of the server without tests, comments and blank lines:
 |---|---|---|
 | opencode 2.6.7 | 143,000 | 32,000 |
 | The trimmed copy it was recorded with | 116,000 | 32,000 |
-| oc-slim | 26,000 | the official Rust one, as a crate |
+| oc-slim | 31,000 | the official Rust one, as a crate |
 
 This does not say that Rust takes less code. oc-slim does less: it has no plugins, no logins in the browser, and not everything that
 opencode does for single providers. The trimmed copy lost only what was easy to take out, and still has code that never runs. Both use
