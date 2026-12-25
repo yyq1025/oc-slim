@@ -50,7 +50,7 @@ This is an experiment, and it **reads and writes your real opencode sessions**.
 - Models need an API key. Subscription logins, such as ChatGPT or GitHub Copilot, and plugins do not work.
 - As with opencode, the agent changes files and runs commands on your computer.
 - It is not made or supported by the people of opencode.
-- Most of the code was written by Claude. 188 comparisons with opencode [check that it behaves the same](#how-we-know-that-it-behaves-the-same).
+- Most of the code was written by Claude. It is [compared with opencode](#how-it-is-compared-with-opencode) in 188 tests, but they cannot find everything.
 
 ## Install
 
@@ -116,7 +116,10 @@ and `_FLAGS`, of which only `project_overlay` does something. These are ours:
 | `OC_SLIM_DISABLE_MODELS_FETCH` | keeps the model catalog that was built in instead of asking models.dev for a newer one |
 | `OC_SLIM_PTY_BIN` | another `opencode-pty` than the one that comes along |
 
-## How we know that it behaves the same
+## How it is compared with opencode
+
+The aim is that it behaves the same, apart from [what is different on purpose](#different-from-opencode-on-purpose). These tests look
+for differences. They do not prove that there are none, so please report what you find.
 
 94 scenarios were recorded with a trimmed copy of the original server, and have to give the same replies, events, model input and
 database rows here. 94 more were recorded with the released opencode 2.6.7, for what the copy says nothing about: old data, single
