@@ -3,13 +3,18 @@
 **The server of [opencode](https://opencode.ai), rewritten in Rust. Keep the interface, settings and sessions you have, with about a
 seventh of the memory.**
 
-opencode has two parts: the interface you see, and a server that does the work. oc-slim takes the place of the server. You go on
-using opencode as before.
+opencode has two parts: the interface you see, and a server that does the work. oc-slim takes the place of the server, and
+the interface stays the same.
+
+**It is not complete.** Everyday work is there: sessions, tools, permissions, subagents, skills, tool servers (MCP). Plugins, logins with
+a subscription, automations and some more are missing. See [what to know](#what-to-know) and
+[what is different](#different-from-opencode-on-purpose).
 
 ```mermaid
 flowchart LR
     tui["opencode in the terminal"] --> server
     run["opencode run"] --> server
+    app["opencode's desktop app<br/>(the basics work)"] --> server
     server["oc-slim<br/>instead of opencode's server"]
     server --> data[("your sessions<br/>and settings")]
     server --> model["models"]
