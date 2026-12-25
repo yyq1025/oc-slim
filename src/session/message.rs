@@ -1,6 +1,7 @@
 //! The lines of a conversation. Rows hold everything but the ID and the kind; the parts of an answer have rows of
 //! their own, so that a long answer is not rewritten with every step.
 
+use opencode_ai as ai;
 use rusqlite::{Connection, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -72,6 +73,16 @@ pub enum Message {
     Moved {
         location: Location,
     },
+    ModelSwitched {
+        model: Model,
+        previous: Option<Model>,
+    },
+    /// Older versions of opencode put a skill into the conversation by itself.
+    Skill {
+        name: String,
+        text: String,
+    },
+    Shell(Box<Command>),
     Assistant(Box<Assistant>),
     Compaction(Box<Compaction>),
     #[serde(other)]
@@ -104,6 +115,24 @@ pub struct UsedSkill {
     pub mention: Option<Mention>,
 }
 
+/// A command of the user.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Command {
+    pub command: String,
+    #[serde(default)]
+    output: Value,
+    #[serde(default)]
+    metadata: Value,
+}
+
+impl Command {
+    /// What it printed. Nothing if a note tells the model about it, which only older versions of opencode did not do.
+    pub fn output(&self) -> Option<&str> {
+        let told = self.metadata["background"] == true;
+        (!told).then(|| self.output["output"].as_str().unwrap_or_default())
+    }
+}
+
 /// A summary that takes the place of everything before it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Compaction {
@@ -111,6 +140,8 @@ pub struct Compaction {
     #[serde(default)]
     pub summary: String,
     metadata: Option<Value>,
+    #[serde(default)]
+    native: Value,
 }
 
 impl Compaction {
@@ -122,6 +153,48 @@ impl Compaction {
     pub fn recent(&self) -> &str {
         self.metadata.as_ref().and_then(|metadata| metadata["recent"].as_str()).unwrap_or_default()
     }
+
+    /// What opencode has noted about the subagents and the commands of the time, if it did.
+    pub fn noted(&self, what: &str) -> &[Value] {
+        self.metadata.as_ref().and_then(|metadata| metadata[what].as_array()).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// Instead of a summary, some providers give messages that only their model can read.
+    pub fn window(&self) -> Option<Vec<ai::Message>> {
+        window(&self.native)
+    }
+}
+
+fn window(native: &Value) -> Option<Vec<ai::Message>> {
+    let mut messages = native.get("messages")?.clone();
+    messages.as_array_mut()?.iter_mut().for_each(stored::upgrade_native);
+    serde_json::from_value(messages).ok()
+}
+
+/// Who reads a conversation. What a provider has written for its own model is of no use to another one.
+#[derive(Debug, Clone)]
+pub enum Reader {
+    Client,
+    Model { model: Model, account: Option<String> },
+}
+
+impl Reader {
+    /// Whether this message says something to them.
+    fn understands(&self, message: &Value) -> bool {
+        if message["type"] != "compaction" || message["native"].get("messages").is_none() {
+            return true;
+        }
+        let Self::Model { model, account } = self else { return true };
+        message["model"]["providerID"] == *model.provider
+            && message["model"]["id"] == *model.id
+            && is_same_account(message["credentialID"].as_str(), account.as_deref())
+            && window(&message["native"]).is_some()
+    }
+}
+
+/// Unless both are known, nothing speaks against it.
+pub fn is_same_account(recorded: Option<&str>, current: Option<&str>) -> bool {
+    recorded.zip(current).is_none_or(|(recorded, current)| recorded == current)
 }
 
 #[skip_serializing_none]
@@ -142,6 +215,9 @@ pub struct Assistant {
     pub tokens: Option<Tokens>,
     pub error: Option<Problem>,
     pub retry: Option<Retry>,
+    /// What the provider said about the whole answer.
+    pub native: Option<Native>,
+    pub metadata: Option<Value>,
 }
 
 #[skip_serializing_none]
@@ -286,22 +362,38 @@ fn select(db: &Connection, rest: &str, values: &[&dyn rusqlite::ToSql]) -> Resul
     Ok(found)
 }
 
-/// The conversation as it stands: the latest summary and everything after it. Notices about instructions that are part
-/// of the system prompt by now are left out.
-pub fn current(db: &Connection, session: &str) -> Result<Vec<Value>> {
-    let summary: Option<i64> = db
-        .prepare_cached(
-            "SELECT MAX(seq) FROM session_message
-             WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.status' = 'completed'",
-        )?
-        .query_row([session], |row| row.get(0))?;
+/// The conversation as it stands: the latest summary that the reader understands and everything after it. Notices about
+/// instructions that are part of the system prompt by now are left out.
+pub fn current(db: &Connection, session: &str, reader: &Reader) -> Result<Vec<Value>> {
     let epoch = State::load(db, session)?.map_or(i64::MAX, |state| state.epoch);
-    let mut rows = select(
-        db,
-        "WHERE session_id = ?1 AND seq >= ?2
-         AND NOT (type = 'system' AND seq < ?3 AND data ->> '$.metadata.notice' IS 'instructions') ORDER BY seq",
-        &[&session, &summary.unwrap_or(0), &epoch],
-    )?;
+    let mut end = i64::MAX;
+    let (summary, mut rows) = loop {
+        let summary: Option<i64> = db
+            .prepare_cached(
+                "SELECT MAX(seq) FROM session_message
+                 WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.status' = 'completed' AND seq < ?2",
+            )?
+            .query_row(params![session, end], |row| row.get(0))?;
+        if let Some(seq) = summary
+            && let Some((_, first)) = select(db, "WHERE session_id = ?1 AND seq = ?2", &[&session, &seq])?.pop()
+            && !reader.understands(&first)
+        {
+            end = seq;
+            continue;
+        }
+        let rows = select(
+            db,
+            "WHERE session_id = ?1 AND seq >= ?2
+             AND NOT (type = 'system' AND seq < ?3 AND data ->> '$.metadata.notice' IS 'instructions') ORDER BY seq",
+            &[&session, &summary.unwrap_or(0), &epoch],
+        )?;
+        break (summary, rows);
+    };
+    // The system prompt was written anew with each of them, even if this reader has to do without.
+    let written = |message: &Value| message["type"] == "compaction" && message["native"].get("messages").is_some();
+    let anew = rows.iter().rev().find(|(_, message)| message["status"] == "completed" && written(message));
+    let anew = anew.map_or(i64::MIN, |(seq, _)| *seq);
+    rows.retain(|(seq, message)| !(message["type"] == "system" && *seq < anew) && reader.understands(message));
     if summary.is_some()
         && let Some((seq, first)) = rows.first_mut()
         && let Some(keep) = first["metadata"]["keepID"].as_str()
@@ -320,12 +412,12 @@ pub fn current(db: &Connection, session: &str) -> Result<Vec<Value>> {
 }
 
 /// What the model is told of the conversation.
-pub fn history(db: &Connection, session: &str) -> Result<Vec<(String, Message)>> {
+pub fn history(db: &Connection, session: &str, reader: &Reader) -> Result<Vec<(String, Message)>> {
     let typed = |value: Value| {
         let id = value["id"].as_str().unwrap_or_default().to_owned();
         Ok((id, serde_json::from_value(value)?))
     };
-    current(db, session)?.into_iter().map(typed).collect()
+    current(db, session, reader)?.into_iter().map(typed).collect()
 }
 
 /// One message the way clients see it.

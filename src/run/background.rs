@@ -6,15 +6,16 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::send::known;
-use super::{Engine, Log, Start, rewind, ring};
+use super::{Engine, Log, Start, ring};
 use crate::db::Write;
 use crate::error::{Error, Result};
 use crate::id;
-use crate::job::{Job, Work};
+use crate::job::{Job, Left, Work};
 use crate::project::Location;
 use crate::session::Change;
 use crate::session::change::record;
 use crate::session::inbox::{self, Delivery, Item, Waiting};
+use crate::session::message;
 use crate::shell::ending::{Ending, report};
 use crate::shell::{self, Info, Running, Status};
 
@@ -249,7 +250,8 @@ impl Engine {
         log.tell_all(vec![ended, Change::Enqueued { id, item }]).await
     }
 
-    /// Puts a note into the conversation. Sending the same ID twice does nothing the second time.
+    /// Puts a note into the conversation. Sending the same ID twice does nothing the second time. While messages are
+    /// taken back it only waits: just the user decides what becomes of those.
     pub async fn add_note(self: &Arc<Self>, log: &Log, note: Note, wake: bool) -> Result<Waiting> {
         let session = log.session.to_string();
         let (id, item) = note.item();
@@ -258,7 +260,6 @@ impl Engine {
             if let Some(known) = known(write, &log.session, &id, "synthetic", "Synthetic input")? {
                 return Ok(known);
             }
-            rewind::commit(write, &log)?;
             record(write, &log.session, None, Change::Enqueued { id: id.clone(), item })?;
             if wake {
                 ring(write, &log.session, true)?;
@@ -284,20 +285,27 @@ impl Engine {
         Ok(())
     }
 
-    /// Tells the sessions about commands that died with the last server.
-    pub(super) async fn give_up_command(&self, job: Job) -> Result<()> {
-        let Work::Shell { shell, command } = &job.work else { return Ok(()) };
-        let attributes = format!("kind=\"shell\" id=\"{}\" state=\"cancelled\" command=\"{command}\"", job.id);
-        let text = crate::job::result(&attributes, "Command cancelled because the server restarted");
-        let metadata = json!({"source": "shell", "shellID": shell, "jobID": job.id, "state": "cancelled"});
-        let message =
-            Note { id: Some(job.notice.clone()), description: Some(command.clone()), ..Note::new(text, metadata) };
-        self.db
-            .write(move |write| {
-                note(write, &job.session, message, false)?;
-                job.forget(write)
-            })
-            .await
+    /// Tells a session about work that ended with the last server, or before it. Only the report of a subagent wakes it.
+    pub(super) async fn tell_of(&self, left: Left) -> Result<()> {
+        let Some(told) = left.told() else {
+            tracing::warn!("nobody knows what the job {} was", left.id);
+            return Ok(());
+        };
+        let message = Note {
+            id: Some(left.notice.clone()),
+            description: Some(told.description),
+            ..Note::new(told.text, told.metadata)
+        };
+        let write = move |write: &mut Write| {
+            // The last server may have told it already.
+            let known = inbox::find(write, &left.notice)?.is_some() || message::delivered(write, &left.notice)?.is_some();
+            if !known {
+                note(write, &left.session, message, left.is_subagent())?;
+            }
+            write.execute("DELETE FROM job WHERE notification_id = ?1", [&left.notice])?;
+            Ok(())
+        };
+        self.db.write(write).await
     }
 }
 

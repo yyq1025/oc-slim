@@ -18,6 +18,7 @@ use std::time::Duration;
 use opencode_ai as ai;
 
 use crate::run::Estimate;
+use crate::session::message::Reader;
 use crate::session::{Model, Tokens};
 pub use catalog::Catalog;
 pub use feed::Models;
@@ -81,6 +82,11 @@ impl fmt::Display for Missing {
 }
 
 impl Chosen {
+    /// This model as a reader of a conversation.
+    pub fn reader(&self) -> Reader {
+        Reader::Model { model: self.reference.clone(), account: self.account.clone() }
+    }
+
     /// How much the model can write at most.
     pub fn most_output(&self) -> u64 {
         if self.limit.output == 0 { DEFAULT_OUTPUT } else { self.limit.output }.min(MAX_OUTPUT)

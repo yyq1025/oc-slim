@@ -80,7 +80,8 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
     let mut may_compact = compaction::is_automatic(turn);
     let (reason, called, visible) = loop {
         let session = turn.log.session.clone();
-        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session)?));
+        let reader = model.reader();
+        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
         let (system, history) = turn.engine.db.read(read).await?;
         let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
         let size = context.estimate();
@@ -135,8 +136,14 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
             }
         }
     };
-    if called && !last {
-        *nudges = Nudges::default();
+    // A cut off answer counts even if its tools have run, or else a model that is cut off every time never ends.
+    match reason {
+        ai::FinishReason::Length => nudges.silent = 0,
+        ai::FinishReason::Stop if !visible => nudges.cut_off = 0,
+        _ => *nudges = Nudges::default(),
+    }
+    let called = called && !last;
+    if called && reason != ai::FinishReason::Length {
         return Ok(Outcome::GoOn);
     }
     let (count, text, error) = match reason {
@@ -153,7 +160,8 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
         _ => {
             // Now that the session rests, there is time for it.
             let session = turn.log.session.clone();
-            let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session)?));
+            let reader = model.reader();
+        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
             let (system, history) = turn.engine.db.read(read).await?;
             let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
             turn.engine.ahead.prepare(&context, context.estimate());
@@ -163,6 +171,9 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
     *count += 1;
     if *count > MAX_NUDGES {
         return Err(End::Failed(error));
+    }
+    if called {
+        return Ok(Outcome::GoOn);
     }
     turn.log.tell(Change::Synthetic { text: text.to_owned(), description: None, metadata: None }).await?;
     Ok(Outcome::GoOn)
@@ -231,6 +242,8 @@ struct Answer<'a> {
     visible: bool,
     finish: Option<ai::FinishDetails>,
     usage: Option<ai::Usage>,
+    /// What the provider says about the whole answer.
+    native: Option<Native>,
 }
 
 async fn attempt(
@@ -284,6 +297,7 @@ async fn attempt(
         visible: false,
         finish: None,
         usage: None,
+        native: None,
     };
     let begun = Change::StepStarted {
         message: answer.message.clone(),
@@ -316,7 +330,8 @@ async fn attempt(
                 if let Some(event) = next.take()
                     && let Some(call) = answer.take(event).await?
                 {
-                    answer.called = true;
+                    // The provider goes on by itself after its own tools.
+                    answer.called |= call.provider_executed != Some(true);
                     start_tool(turn, tools, &answer.message, call, &stop, last, &work);
                 }
                 let flush = answer.pending.is_some().then(|| answer.flushed.map_or_else(Instant::now, |at| at + PACE));
@@ -375,6 +390,7 @@ async fn attempt(
         message: answer.message.clone(),
         finish: error.is_none().then(|| finish.map(|finish| name(finish.reason).to_owned())).flatten(),
         raw_finish: finish.and_then(|finish| finish.raw.clone()),
+        native: answer.native.take(),
         error: error.clone(),
         cost,
         tokens,
@@ -560,6 +576,14 @@ impl Answer<'_> {
                         Change::ToolFailed { message, id, error, content: None, metadata: None, executed, native }
                     }
                     value => {
+                        let native = match value {
+                            ai::ToolResultValue::Json { .. } => {
+                                let mut native = native.unwrap_or_default();
+                                native.insert(request::JSON.to_owned(), true.into());
+                                Some(native)
+                            }
+                            _ => native,
+                        };
                         let content = contents(value);
                         Change::ToolSucceeded { message, id, content, metadata: None, executed, native }
                     }
@@ -568,10 +592,12 @@ impl Answer<'_> {
             }
             StreamEvent::StepFinish(step) => {
                 self.finish = Some(step.finish);
+                self.native = self.native(step.native).or(self.native.take());
                 self.usage = step.usage.or(self.usage.take());
             }
             StreamEvent::Finish(end) => {
                 self.finish = Some(end.finish);
+                self.native = self.native(end.native).or(self.native.take());
                 self.usage = end.usage.or(self.usage.take());
             }
             _ => {}

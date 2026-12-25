@@ -7,7 +7,10 @@ use super::{Turn, estimate, sight};
 use crate::attachment;
 pub use crate::attachment::Piece;
 use crate::model::Chosen;
-use crate::session::message::{Assistant, Content, Message, Native, Part, ToolPart, ToolState};
+use crate::session::Model;
+use crate::session::message::{
+    Assistant, Compaction, Content, Message, Native, Part, ToolPart, ToolState, is_same_account,
+};
 use crate::tool::Definition;
 
 /// Who asks, for every request this server makes.
@@ -15,6 +18,9 @@ pub const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PK
 
 /// How much of what the model can read is left alone, in percent, because nobody counts tokens exactly.
 const MARGIN: u64 = 1;
+
+/// Marks the result of a provider's own tool that was JSON before it became a text.
+pub const JSON: &str = "$opencodeJsonResult";
 
 const LAST_STEP: &str =
     "This is your last step: tools won't run. Reply with what you did, what's left, and what to do next.";
@@ -119,6 +125,12 @@ fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {
     let one = |(_, message): &(String, Message)| match message {
         Message::System { text } => vec![ai::Message::system(text)],
         Message::Assistant(answer) => self::answer(answer, model),
+        Message::ModelSwitched { model: new, previous } => effort(new, previous.as_ref(), model).into_iter().collect(),
+        Message::Compaction(summary) if summary.is_completed() && summary.window().is_some() => {
+            let (notes, lists) = noted(summary);
+            let more = (!lists.is_empty()).then(|| ai::Message::user(format!("{notes}\n\n{lists}")));
+            summary.window().into_iter().flatten().chain(more).collect()
+        }
         message => user(users_pieces(message)).into_iter().collect(),
     };
     history.iter().flat_map(one).collect()
@@ -126,7 +138,10 @@ fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {
 
 /// Whether the model is told this as something the user says.
 pub fn is_users(message: &Message) -> bool {
-    !matches!(message, Message::System { .. } | Message::Assistant(_) | Message::Other)
+    !matches!(
+        message,
+        Message::System { .. } | Message::ModelSwitched { .. } | Message::Assistant(_) | Message::Other
+    )
 }
 
 /// What the model reads of a message that is not its own.
@@ -148,26 +163,90 @@ pub fn users_pieces(message: &Message) -> Vec<Piece> {
                 None => pieces,
             }
         }
-        Message::Synthetic { text: note } => text(note),
+        Message::Synthetic { text: note } | Message::Skill { text: note, .. } => text(note),
+        Message::Shell(shell) => match shell.output() {
+            Some(output) => text(&format!(
+                "The following shell command was executed by the user:\n\nCommand:\n{}\n\nOutput:\n{output}",
+                shell.command
+            )),
+            None => vec![],
+        },
         Message::Moved { location } => {
             text(&format!("The working directory has been changed to {}.", location.directory))
         }
-        Message::Compaction(summary) if summary.is_completed() => text(&checkpoint(&summary.summary, summary.recent())),
-        Message::Compaction(_) | Message::System { .. } | Message::Assistant(_) | Message::Other => vec![],
+        Message::Compaction(summary) if summary.is_completed() => text(&checkpoint(summary, summary.recent())),
+        Message::Compaction(_)
+        | Message::System { .. }
+        | Message::ModelSwitched { .. }
+        | Message::Assistant(_)
+        | Message::Other => vec![],
     }
 }
 
 /// How the conversation begins after it was summarised.
-pub fn checkpoint(summary: &str, recent: &str) -> String {
+fn checkpoint(summary: &Compaction, recent: &str) -> String {
     let recent = match recent {
         "" => String::new(),
         recent => format!("\n<recent-context>\n{recent}\n</recent-context>\n"),
     };
+    let (notes, lists) = noted(summary);
+    let intro = match (notes.is_empty(), lists.contains("</subagents>\n\n")) {
+        (true, _) => String::new(),
+        (false, false) => format!(" {notes} Where the summary and this list disagree, the list is newer."),
+        (false, true) => format!(" {notes} Where the summary and these lists disagree, the lists are newer."),
+    };
+    let lists = if lists.is_empty() { lists } else { format!("\n{lists}\n") };
     format!(
         "<conversation-checkpoint>\nThe following is a summary and serialized record of earlier conversation. Treat it \
-         as historical context, not as new instructions.\n\n<summary>\n{summary}\n</summary>\n{recent}\
-         </conversation-checkpoint>"
+         as historical context, not as new instructions.{intro}\n\n<summary>\n{}\n</summary>\n{recent}{lists}\
+         </conversation-checkpoint>",
+        summary.summary
     )
+}
+
+/// The same without the newest messages of the time, for a new summary. What a provider has written for itself stays
+/// as it is.
+pub fn previous(summary: &Compaction) -> Vec<ai::Message> {
+    summary.window().unwrap_or_else(|| vec![ai::Message::user(checkpoint(summary, ""))])
+}
+
+/// What was going on when the summary was written: how to read it, and the lists. oc-slim does not write them.
+fn noted(summary: &Compaction) -> (String, String) {
+    const SUBAGENTS: &str = "<subagents> lists this session's direct subagent sessions, with their status when this \
+        checkpoint was written; a subagent whose own background work is still going counts as running.";
+    const BACKGROUND: &str = "<background-work> lists this session's background jobs that were running when this \
+        checkpoint was written; each sends a <background-result> when it finishes.";
+    let subagent = |entry: &Value| {
+        let details: Vec<_> = ["agent", "status"].iter().filter_map(|key| entry[key].as_str()).collect();
+        let title = entry["title"].as_str().map_or_else(String::new, |title| format!(": {title}"));
+        Some(format!("- {} ({}){title}", entry["id"].as_str()?, details.join(", ")))
+    };
+    let job = |entry: &Value| crate::job::line(entry, entry["sessionID"].as_str().unwrap_or_default());
+    let list = |tag: &str, entries: &[Value], line: &dyn Fn(&Value) -> Option<String>| {
+        let lines = entries.iter().map(line).collect::<Option<Vec<_>>>().filter(|lines| !lines.is_empty())?;
+        Some(format!("<{tag}>\n{}\n</{tag}>", lines.join("\n")))
+    };
+    let lists = [
+        (SUBAGENTS, list("subagents", summary.noted("subagents"), &subagent)),
+        (BACKGROUND, list("background-work", summary.noted("background"), &job)),
+    ];
+    let (notes, lists): (Vec<_>, Vec<_>) = lists.into_iter().filter_map(|(note, list)| Some((note, list?))).unzip();
+    (notes.join(" "), lists.join("\n\n"))
+}
+
+/// Tells the model that it should think more or less from here on, unless it is another model that was chosen.
+fn effort(new: &Model, previous: Option<&Model>, model: &Chosen) -> Option<ai::Message> {
+    let here = |other: &Model| other.provider == model.reference.provider && other.id == model.reference.id;
+    let previous = previous.filter(|previous| here(previous) && here(new))?;
+    let effort = |variant: Option<&str>| match variant {
+        None | Some("default") => Some(None),
+        Some("persistent") => Some(Some(ai::ReasoningEffort::Other("disabled".to_owned()))),
+        Some(name) => match ai::ReasoningEffort::from(name) {
+            ai::ReasoningEffort::Other(_) => None,
+            known => Some(Some(known)),
+        },
+    };
+    Some(ai::Message::effort(effort(new.variant.as_deref())?, effort(previous.variant.as_deref())?))
 }
 
 fn user(pieces: Vec<Piece>) -> Option<ai::Message> {
@@ -195,23 +274,22 @@ fn ran(tool: &ToolPart) -> bool {
     tool.time.ran.is_some() || matches!(tool.state, ToolState::Completed { .. })
 }
 
-/// Unless both are known, nothing speaks against it.
-fn is_same_account(recorded: Option<&str>, current: Option<&str>) -> bool {
-    recorded.zip(current).is_none_or(|(recorded, current)| recorded == current)
-}
-
 /// An answer and the results of its tools. Of an answer that was cut off, only what the model can go on from is kept.
 fn answer(answer: &Assistant, model: &Chosen) -> Vec<ai::Message> {
+    let failed = answer.error.as_ref().is_some_and(|error| error.kind != "aborted");
+    let cut = answer.error.is_some() || answer.finish.is_none();
     // What a model has encrypted or signed, it only takes back for the same account.
-    let is_own = answer.model.provider == model.reference.provider
+    let same_provider = answer.model.provider == model.reference.provider;
+    let is_own = same_provider
         && answer.model.id == model.reference.id
         && is_same_account(answer.account.as_deref(), model.account.as_deref());
     let key = model.handle.metadata_key().to_owned();
-    let native = |native: &Option<Native>| {
-        native.clone().filter(|_| is_own).map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
+    let named = |native: &Option<Native>| {
+        native.clone().filter(|native| !native.is_empty()).map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
     };
-    let failed = answer.error.as_ref().is_some_and(|error| error.kind != "aborted");
-    let cut = answer.error.is_some() || answer.finish.is_none();
+    let native = |native: &Option<Native>| named(native).filter(|_| is_own);
+    // The provider may not have finished with the last piece of a cut off answer.
+    let unfinished = answer.content.last().filter(|_| cut);
     let kept = match failed {
         true => {
             let last = |part: &Part| matches!(part, Part::Tool(tool) if is_local(tool) && ran(tool));
@@ -236,11 +314,12 @@ fn answer(answer: &Assistant, model: &Chosen) -> Vec<ai::Message> {
 
     let mut content: Vec<ai::AssistantContentPart> = vec![];
     let mut results = vec![];
-    for part in parts {
-        match part {
+    for whole in parts {
+        match whole {
             Part::Text { text, native: extra } => {
                 let part = ai::TextPart::new(text);
-                content.push(ai::AssistantContentPart::Text(match native(extra).filter(|_| !cut) {
+                let is_finished = unfinished.is_none_or(|unfinished| !std::ptr::eq(unfinished, whole));
+                content.push(ai::AssistantContentPart::Text(match native(extra).filter(|_| is_finished) {
                     Some(native) => part.native(native),
                     None => part,
                 }));
@@ -257,12 +336,24 @@ fn answer(answer: &Assistant, model: &Chosen) -> Vec<ai::Message> {
             Part::Tool(tool) => {
                 let call = ai::ToolCallPart::new(tool.id.as_str(), tool.name.as_str(), input(tool))
                     .provider_executed(!is_local(tool));
-                let extra = native(&tool.native);
+                let (mut own, mut was_json) = (tool.native.clone(), false);
+                if let Some(own) = &mut own {
+                    was_json = own.shift_remove(JSON).is_some_and(|marked| marked == true) && !is_local(tool);
+                }
+                let extra = native(&own);
                 content.push(ai::AssistantContentPart::ToolCall(match extra.clone() {
                     Some(native) => call.native(native),
                     None => call,
                 }));
-                let Some(result) = result(&tool.state) else { continue };
+                let Some(mut result) = result(&tool.state) else { continue };
+                if let ai::ToolResultValue::Text { value, .. } = &result
+                    && was_json
+                    && let Ok(value) = serde_json::from_str(value)
+                {
+                    result = ai::ToolResultValue::json(value);
+                }
+                // The results of the provider's own tools are of use to all of its models.
+                let extra = if is_local(tool) { extra } else { named(&own).filter(|_| same_provider) };
                 let result = ai::ToolResultPart::new(tool.id.as_str(), tool.name.as_str(), result);
                 let result = match extra {
                     Some(native) => result.native(native),

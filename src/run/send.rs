@@ -146,6 +146,9 @@ impl Engine {
                     return Ok(false);
                 }
                 log.record(write, Change::DeliveryChanged { id, delivery })?;
+                if delivery == Delivery::Steer {
+                    ring(write, &log.session, true)?;
+                }
                 Ok(true)
             }
             _ => {

@@ -99,6 +99,11 @@ fn previous(history: &[(String, Message)]) -> Option<&Compaction> {
     }
 }
 
+fn previous_size(history: &[(String, Message)]) -> u64 {
+    let messages = previous(history).map(request::previous).unwrap_or_default();
+    messages.iter().map(|message| estimate::text(&message.text())).sum()
+}
+
 impl Context<'_> {
     pub fn estimate(&self) -> Estimate {
         let fixed = estimate::fixed(&request::system(self.turn, self.model, self.tools, self.system), self.tools);
@@ -294,9 +299,9 @@ impl Work<'_> {
                 };
                 let mut request = request(&[]);
                 request.tools.clear();
-                let summary = previous(history).map(|summary| request::checkpoint(&summary.summary, ""));
-                let size = summary.iter().chain([&text]).map(|text| estimate::text(text)).sum::<u64>();
-                request.messages = summary.into_iter().chain([text]).map(ai::Message::user).collect();
+                let size = previous_size(history) + estimate::text(&text);
+                request.messages = previous(history).map(request::previous).unwrap_or_default();
+                request.messages.push(ai::Message::user(text));
                 (request, Estimate::guessed(estimate::text(system) + size), true)
             };
             request.messages.push(ai::Message::user(prompt.as_str()));
@@ -509,8 +514,7 @@ fn transcript(history: &[(String, Message)], older: &[(String, Message)], room: 
     };
     let size = |text: &String| if text.is_empty() { 0 } else { estimate::text(text) + 1 };
     let newest = all.len().checked_sub(1)?;
-    let summary = previous(history).map_or(0, |summary| estimate::text(&request::checkpoint(&summary.summary, "")));
-    let room = room.checked_sub(summary + estimate::text(&note(all.len())))?;
+    let room = room.checked_sub(previous_size(history) + estimate::text(&note(all.len())))?;
     let mut levels = vec![0; all.len()];
     let mut total: u64 = all.iter().map(|texts| size(&texts[0])).sum();
     for level in 1..LEVELS.len() {

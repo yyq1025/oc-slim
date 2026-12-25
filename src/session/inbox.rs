@@ -98,6 +98,17 @@ pub fn next(db: &Connection, session: &str, reach: Reach) -> Result<Next> {
     Ok(plan(list(db, session)?, reach))
 }
 
+impl Next {
+    /// The first message or task, if there is something to do.
+    pub fn head(&self) -> Option<&str> {
+        match self {
+            Self::Nothing => None,
+            Self::Messages(all) => all.first().map(|waiting| waiting.id.as_str()),
+            Self::Task(task) => Some(&task.id),
+        }
+    }
+}
+
 /// What steers comes first: a summary even before earlier messages, so that these stay word for word, but never across
 /// a move. Of the queue only the head is taken.
 fn plan(all: Vec<Waiting>, reach: Reach) -> Next {

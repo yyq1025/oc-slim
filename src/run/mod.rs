@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use opencode_ai as ai;
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -321,9 +321,31 @@ impl Engine {
             Ok(Some(write.last_number(&begin.session)?))
         });
         let Some(begun) = begun.await? else { return Ok(()) };
+        let reach = if start == Start::Fresh { Reach::All } else { Reach::Tasks };
+        let head = move |db: &Connection, session: &str| Ok(inbox::next(db, session, reach)?.head().map(str::to_owned));
+        let id = log.session.clone();
+        let before = self.db.read(move |db| head(db, &id)).await?;
         let end = match self.drain(&log, stop, start).await {
             Ok(()) => Change::Succeeded {},
-            Err(End::Failed(error)) => Change::Failed { error },
+            Err(End::Failed(error)) => {
+                // What still waits must not be forgotten, unless it is what has just failed.
+                let (id, stop) = (log.session.clone(), stop.clone());
+                let left = self.db.write(move |write| {
+                    let after = head(write, &id)?;
+                    if after.is_none() {
+                        ring(write, &id, false)?;
+                    }
+                    let left = !stop.is_cancelled() && after.is_some() && after != before;
+                    if left {
+                        ring(write, &id, true)?;
+                    }
+                    Ok(left)
+                });
+                if left.await? {
+                    self.poke(session, Start::Fresh);
+                }
+                Change::Failed { error }
+            }
             Err(End::Interrupted) => {
                 let reason = if self.shutdown.is_cancelled() { Reason::Shutdown } else { Reason::User };
                 Change::Interrupted { reason }
@@ -425,8 +447,8 @@ impl Engine {
         let read = async {
             let turn = self.turn(log, stop).await?;
             let model = step::model(&turn)?;
-            let (parts, session) = (instructions::read(&turn)?, log.session.clone());
-            let read = self.db.read(move |db| instructions::preview(db, &session, &parts));
+            let (parts, session, reader) = (instructions::read(&turn)?, log.session.clone(), model.reader());
+            let read = self.db.read(move |db| instructions::preview(db, &session, &parts, &reader));
             let (system, _, history) = read.await?;
             Ok::<_, End>((turn, model, system, history))
         };
@@ -443,6 +465,7 @@ impl Engine {
     }
 
     /// Asks for a summary of the conversation. Sending the same ID twice does nothing the second time.
+    /// One that waits already is enough.
     pub async fn compact(self: &Arc<Self>, session: &str, id: Option<String>, delivery: Delivery) -> Result<Waiting> {
         let log = self.log(session).await?;
         let id = id.unwrap_or_else(|| id::ascending("msg"));
@@ -453,6 +476,11 @@ impl Engine {
                 return Ok(known);
             }
             rewind::commit(write, &log)?;
+            let waiting = inbox::list(write, &log.session)?;
+            if let Some(waiting) = waiting.into_iter().find(|waiting| waiting.item.kind == inbox::COMPACTION) {
+                ring(write, &log.session, true)?;
+                return Ok(waiting);
+            }
             record(write, &log.session, None, Change::Enqueued { id: id.clone(), item })?;
             ring(write, &log.session, true)?;
             inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the request is gone").into())
@@ -540,7 +568,8 @@ impl Engine {
         let more = self
             .db
             .write(move |write| {
-                let more = resume && !inbox::list(write, &id)?.is_empty();
+                // Plain messages in the queue wait until the user goes on.
+                let more = resume && inbox::next(write, &id, Reach::Tasks)?.head().is_some();
                 ring(write, &id, more)?;
                 Ok(more)
             })
@@ -634,18 +663,17 @@ impl Engine {
     /// Continues what the last server left behind.
     pub async fn resume(self: &Arc<Self>) -> Result<()> {
         let mut subagents = vec![];
-        for job in self.db.read(job::left_behind).await? {
-            match &job.work {
-                Work::Shell { .. } => self.give_up_command(job).await?,
-                Work::Subagent { child, .. } => {
-                    if self.sessions.get(child).await.is_err() || self.sessions.get(&job.session).await.is_err() {
-                        self.db.write(move |write| job.forget(write)).await?;
-                        continue;
-                    }
-                    subagents.push(child.clone());
-                    self.jobs.add(job, None);
-                }
+        for left in self.db.read(job::left_behind).await? {
+            let Some(job) = left.subagent() else {
+                self.tell_of(left).await?;
+                continue;
+            };
+            if self.sessions.get(&job.id).await.is_err() || self.sessions.get(&job.session).await.is_err() {
+                self.db.write(move |write| job.forget(write)).await?;
+                continue;
             }
+            subagents.push(job.id.clone());
+            self.jobs.add(job, None);
         }
         let found = self.db.read(|db| {
             let mut statement = db.prepare(

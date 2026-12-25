@@ -328,6 +328,7 @@ pub struct StepEnd {
     pub finish: Option<String>,
     #[serde(rename = "rawFinish")]
     pub raw_finish: Option<String>,
+    pub native: Option<Native>,
     pub cost: Option<f64>,
     pub tokens: Option<Tokens>,
     pub snapshot: Option<String>,

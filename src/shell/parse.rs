@@ -329,6 +329,23 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "prints what is found in CASES"]
+    fn print_cases() {
+        let cases = std::fs::read_to_string(std::env::var("CASES").unwrap()).unwrap();
+        for line in cases.lines() {
+            let (script, dialect, _): (String, String, serde_json::Value) = serde_json::from_str(line).unwrap();
+            let found = match parse(&script, Path::new("/home/u")) {
+                Ok(found) => serde_json::json!({
+                    "commands": found.commands.iter().map(|c| [&c.text, &c.pattern]).collect::<Vec<_>>(),
+                    "folders": found.folders,
+                }),
+                Err(reason) => reason.to_string().into(),
+            };
+            println!("CASE {}", serde_json::json!([script, dialect, found]));
+        }
+    }
+
+    #[test]
     fn opaque() {
         let read = |script| parse(script, Path::new("/")).unwrap_err();
         assert_eq!(read("echo 'open"), Opaque::Quote);

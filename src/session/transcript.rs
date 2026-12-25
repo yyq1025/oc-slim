@@ -67,6 +67,7 @@ impl Line<'_> {
                 raw_finish: None,
                 error: None,
                 retry: None,
+                native: None,
                 ..answer
             };
             return message::update_assistant(db, &id, &again, self.now);
@@ -91,6 +92,8 @@ impl Line<'_> {
             tokens: None,
             error: None,
             retry: None,
+            native: None,
+            metadata: None,
         };
         message::add(db, self.session, &id, "assistant", self.seq, started, &serde_json::to_value(answer)?)
     }
@@ -105,6 +108,7 @@ impl Line<'_> {
             answer.time.completed = Some(self.now);
             answer.finish = Some(end.finish.unwrap_or_else(|| "error".to_owned()));
             answer.raw_finish = end.raw_finish;
+            answer.native = end.native;
             answer.retry = None;
             answer.error = end.error;
             if end.cost.is_some() && end.tokens.is_some() {

@@ -113,7 +113,7 @@ impl Engine {
         };
         let mut restore = IndexMap::new();
         if let (Some(before), Some(original)) = (before, &original) {
-            restore.extend(before.files.into_iter().map(|diff| (diff.file, original.clone())));
+            restore.extend(before.files.into_iter().flatten().map(|diff| (diff.file, original.clone())));
         }
         restore.extend(plan.clone());
         let mut files = vec![];
@@ -126,7 +126,7 @@ impl Engine {
                 files = store.diff(original, &now, 3, Some(&touched)).await?;
             }
         }
-        let revert = Revert { message: to, snapshot: original.filter(|_| with_files), files };
+        let revert = Revert { message: to, part: None, snapshot: original.filter(|_| with_files), files: Some(files) };
         log.tell(Change::Staged { revert: revert.clone() }).await?;
         Ok(revert)
     }
@@ -138,11 +138,12 @@ impl Engine {
             let _turn = self.rewinding.lock(session.to_owned()).await;
             let _pause = self.pause(session)?;
             let Some(revert) = self.sessions.get(session).await?.revert else { return Ok(()) };
-            if let Some(original) = revert.snapshot.filter(|_| !revert.files.is_empty()) {
+            let files = revert.files.unwrap_or_default();
+            if let Some(original) = revert.snapshot.filter(|_| !files.is_empty()) {
                 let source = self.source(&log.location).await?;
                 let source = source.ok_or_else(|| anyhow::anyhow!("Snapshots are disabled"))?;
                 let store = self.snapshots.store(&source.project.id, &source.repository);
-                let files = revert.files.into_iter().map(|diff| (diff.file, original.clone())).collect();
+                let files = files.into_iter().map(|diff| (diff.file, original.clone())).collect();
                 self.snapshots.restore(&store, &files).await?;
             }
             log.tell(Change::Cleared {}).await?;

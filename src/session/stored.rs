@@ -66,6 +66,20 @@ fn upgrade_media(part: &mut Value) {
     }
 }
 
+/// Older messages of a provider's own summary have another name for what only the provider understands.
+pub fn upgrade_native(message: &mut Value) {
+    let rename = |value: Option<&mut Value>| {
+        if let Some(fields) = value.and_then(Value::as_object_mut) {
+            rename(fields, "providerMetadata", "native");
+        }
+    };
+    for part in message.get_mut("content").and_then(Value::as_array_mut).into_iter().flatten() {
+        rename(part.get_mut("media"));
+        rename(Some(part));
+    }
+    rename(Some(message));
+}
+
 /// Gives a field its new name. If both are there, the new one counts.
 fn rename(fields: &mut Fields, from: &str, to: &str) {
     if let Some(value) = fields.shift_remove(from) {
