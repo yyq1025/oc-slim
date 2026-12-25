@@ -170,9 +170,23 @@ impl Store {
     }
 }
 
+/// Older opencodes kept what the user filled in besides a key under another name.
+fn upgrade(secret: &mut Value) {
+    let Some(fields) = secret.as_object_mut().filter(|fields| fields.get("type").is_some_and(|kind| kind == "key"))
+    else {
+        return;
+    };
+    if let Some(Value::Object(answers)) = fields.shift_remove("configuration")
+        && let Some(metadata) = fields.entry("metadata").or_insert_with(|| json!({})).as_object_mut()
+    {
+        metadata.extend(answers);
+    }
+}
+
 fn all(db: &rusqlite::Connection) -> Result<Vec<Credential>> {
     let read = |row: &Row| {
-        let secret: Value = row.get("value")?;
+        let mut secret: Value = row.get("value")?;
+        upgrade(&mut secret);
         Ok((row.get("id")?, row.get("integration_id")?, row.get("label")?, secret))
     };
     let query = "SELECT * FROM credential WHERE integration_id IS NOT NULL

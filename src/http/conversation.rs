@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::input::{self, Flag, Id, Item, Message, Owner, Query};
 use crate::attachment::Named;
 use crate::error::{Error, Result};
-use crate::form::{Answer, New};
+use crate::form::{Answer, New, Settled};
 use crate::permission::Decision;
 use crate::run::{Extras, Interrupted, MentionedAgent, NamedSkill, Note, Send};
 use crate::session::inbox::{self, Delivery};
@@ -190,12 +190,23 @@ pub async fn answer_form(
     Item(form): Item,
     input::Json(filled): input::Json<Filled>,
 ) -> Result<StatusCode> {
-    app.engine.forms.reply(&id, &form, Some(filled.answer))?;
+    app.engine.forms.reply(&id, &form, Settled::Answer(filled.answer))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn dismiss_form(State(app): super::State, Owner { id, .. }: Owner, Item(form): Item) -> Result<StatusCode> {
-    app.engine.forms.reply(&id, &form, None)?;
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct Dismissal {
+    message: Option<String>,
+}
+
+pub async fn dismiss_form(
+    State(app): super::State,
+    Owner { id, .. }: Owner,
+    Item(form): Item,
+    input::Query(dismissal): input::Query<Dismissal>,
+) -> Result<StatusCode> {
+    app.engine.forms.reply(&id, &form, Settled::Dismissed(dismissal.message))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

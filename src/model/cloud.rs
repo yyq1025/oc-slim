@@ -10,8 +10,9 @@ use crate::account::store::Secret;
 const REFERER: [(&str, &str); 2] = [("HTTP-Referer", "https://opencode.ai/"), ("X-Title", "opencode")];
 
 /// These take a key that tells which requests belong together, though they do not say so.
-const TAKE_CACHE_KEY: [&str; 11] = [
+const TAKE_CACHE_KEY: [&str; 12] = [
     "abliteration-ai",
+    "aihubmix",
     "anyapi",
     "auriko",
     "edenai",

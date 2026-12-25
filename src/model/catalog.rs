@@ -1,6 +1,6 @@
 //! The models one can use in a folder: what models.dev lists, changed by the settings, for the accounts that are there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -117,7 +117,11 @@ pub struct Catalog {
     recent: Option<Model>,
     home: PathBuf,
     ready: Mutex<HashMap<String, Option<Arc<Ready>>>>,
+    pub(super) picky: Picky,
 }
+
+/// Models that have refused thoughts with an empty signature.
+pub(super) type Picky = Arc<Mutex<HashSet<String>>>;
 
 impl Catalog {
     pub fn new(
@@ -142,7 +146,7 @@ impl Catalog {
                 default = Some(Model { id, provider, variant: choice.variant.clone() });
             }
         }
-        Self { shelf, accounts, offer, wanted, default, recent, home, ready: Mutex::default() }
+        Self { shelf, accounts, offer, wanted, default, recent, home, ready: Mutex::default(), picky: Picky::default() }
     }
 
     fn wanted(&self, id: &str) -> impl Iterator<Item = &Wanted> {
@@ -440,7 +444,20 @@ impl Catalog {
             Some(Connection::Account(credential)) => Some(credential.id.clone()),
             _ => None,
         };
-        Ok(Chosen { account, ..super::build::build(wanted, &ready.provider, model, overlay, secret)? })
+        let build = |model| super::build::build(wanted, &ready.provider, model, overlay.clone(), secret.clone());
+        let mut chosen = build(model)?;
+        let is_open = chosen.handle.compatibility().require_signature.is_none();
+        if is_open && self.picky.lock().unwrap().contains(&chosen.route()) {
+            let mut model = model.clone();
+            model.compatibility.get_or_insert_default().insert("requireSignature".to_owned(), true.into());
+            chosen = build(&model)?;
+        }
+        Ok(Chosen { account, ..chosen })
+    }
+
+    /// From now on, `model` gets to see only thoughts that are signed.
+    pub fn require_signatures(&self, model: &Chosen) {
+        self.picky.lock().unwrap().insert(model.route());
     }
 }
 

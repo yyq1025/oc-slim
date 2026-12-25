@@ -266,7 +266,7 @@ impl WebSearch {
             let form = New { id: None, title: title.to_owned(), metadata, fields: vec![field] };
             let log = &call.turn.log;
             let answer = call.turn.engine.forms.ask(&log.session, log.location.clone(), form).await?;
-            let answer = answer.and_then(|answer| Some(answer.get(key)?.as_str()?.to_owned()));
+            let answer = answer.answer().and_then(|answer| Some(answer.get(key)?.as_str()?.to_owned()));
             answer.ok_or_else(|| Failure::new("Web search cancelled"))
         };
         let names: Vec<_> = providers.iter().map(|provider| provider.name).collect();

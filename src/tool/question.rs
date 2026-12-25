@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Call, Failure, Output, Tool, fields};
-use crate::form::{Choice, Field, Kind, New};
+use crate::form::{Choice, Field, Kind, New, Settled};
 use crate::permission::Wish;
 use crate::session::message::Problem;
 
@@ -71,9 +71,14 @@ impl Tool for Question {
             fields: questions.iter().enumerate().map(field).collect(),
         };
         let log = &call.turn.log;
-        let Some(answer) = call.turn.engine.forms.ask(&log.session, log.location.clone(), form).await? else {
-            let error = Problem::aborted("The user dismissed this question");
-            return Err(Failure { declined: true, ..error.into() });
+        let answer = match call.turn.engine.forms.ask(&log.session, log.location.clone(), form).await? {
+            Settled::Answer(answer) => answer,
+            // A word to the agent: it goes on with that.
+            Settled::Dismissed(Some(message)) => return Err(Failure::new(message)),
+            Settled::Dismissed(None) => {
+                let error = Problem::aborted("The user dismissed this question");
+                return Err(Failure { declined: true, ..error.into() });
+            }
         };
         let chosen = |index| match answer.get(&key(index)) {
             None => vec![],

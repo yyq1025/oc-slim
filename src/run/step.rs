@@ -14,10 +14,11 @@ use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use super::compaction::{self, Cause, Context};
-use super::{End, MAX_NUDGES, SILENT, TOO_LONG, Turn, instructions, request};
+use super::limits::Sent;
+use super::{End, MAX_NUDGES, SILENT, TOO_LONG, Turn, instructions, request, sight};
 use crate::error::Result;
 use crate::id;
-use crate::model::failure::{Patience, problem};
+use crate::model::failure::{Patience, may_pass, problem};
 use crate::model::{Chosen, Missing};
 use crate::session::change::StepEnd;
 use crate::session::message::{self, Content, Native, Problem};
@@ -27,6 +28,7 @@ use crate::tool::{Call, Definition, Failure, Output};
 
 /// Small pieces of text are collected for this long before they are passed on.
 const PACE: Duration = Duration::from_millis(100);
+const NO_REASON: &str = "The provider response ended with an unknown finish reason.";
 /// How much of a broken tool call the model gets to see again.
 const EXCERPT: usize = 2048;
 
@@ -52,10 +54,13 @@ enum Try {
         called: bool,
         visible: bool,
     },
-    /// The provider refused it, because the conversation is too long. Nobody has been told of the answer yet.
-    TooLong {
+    /// The provider refused it, but may take something else. Nobody has been told of the answer yet.
+    Refused {
         error: ai::AiError,
         begun: Box<Change>,
+        sent: Sent,
+        /// The request had thoughts in it that nobody has signed.
+        unsigned: bool,
     },
     /// It failed in a way that may pass. A try that told nothing yet leaves its message for the next one.
     Again {
@@ -72,11 +77,12 @@ pub fn model(turn: &Turn) -> Result<Chosen, End> {
 }
 
 pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcome, End> {
-    let model = model(turn)?;
+    let mut model = model(turn)?;
     let tools = turn.engine.definitions(turn, &model);
     let last = turn.agent.steps.is_some_and(|steps| number >= steps);
     let mut patience = Patience::default();
     let mut message = None;
+    let mut may_shrink = 4;
     let mut may_compact = compaction::is_automatic(turn);
     let (reason, called, visible) = loop {
         let session = turn.log.session.clone();
@@ -87,6 +93,7 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
         let size = context.estimate();
         if context.is_full(size) {
             compaction::run(&context, Cause::Full).await?;
+            turn.engine.remind(turn).await?;
             message = None;
             continue;
         }
@@ -94,17 +101,35 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
         let request = request::build(turn, &model, &tools, &system, &history, last);
         match attempt(turn, &model, &tools, request, message.take(), last).await? {
             Try::Answered { reason, called, visible } => break (reason, called, visible),
-            Try::TooLong { error, begun } => {
-                if std::mem::take(&mut may_compact) {
+            Try::Refused { error, begun, sent, unsigned } => {
+                let Change::StepStarted { message: same, .. } = &*begun else {
+                    return Err(End::Failed(problem(&error)));
+                };
+                if may_shrink > 0 && turn.engine.limits.learn(&turn.log.session, &model, &error, &sent) {
+                    may_shrink -= 1;
+                    message = Some(same.clone());
+                    continue;
+                }
+                if unsigned && matches!(error.reason(), ai::AiErrorReason::InvalidReasoning) {
+                    turn.catalog.require_signatures(&model);
+                    model = self::model(turn)?;
+                    message = Some(same.clone());
+                    continue;
+                }
+                let is_long =
+                    matches!(error.reason(), ai::AiErrorReason::ContextOverflow | ai::AiErrorReason::PayloadTooLarge);
+                if is_long && std::mem::take(&mut may_compact) {
                     match compaction::run(&context, Cause::Refused(size)).await {
-                        Ok(()) => continue,
+                        Ok(()) => {
+                            turn.engine.remind(turn).await?;
+                            continue;
+                        }
                         Err(End::Interrupted) => return Err(End::Interrupted),
                         // The session has been told about it.
                         Err(End::Failed(_)) => {}
                     }
                 }
-                let Change::StepStarted { message, .. } = &*begun else { return Err(End::Failed(problem(&error))) };
-                let message = message.clone();
+                let message = same.clone();
                 turn.log.tell(*begun).await?;
                 return fail(turn, message, problem(&error), true).await;
             }
@@ -113,7 +138,7 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
                     Some(id) => id.clone(),
                     None => latest(turn).await?,
                 };
-                let Some(wait) = patience.wait(&error) else {
+                let Some(wait) = patience.wait(&error, same.is_none()) else {
                     return fail(turn, id, problem(&error), same.is_some()).await;
                 };
                 let at = id::now() + wait.as_millis() as i64;
@@ -251,10 +276,12 @@ async fn attempt(
     turn: &Turn,
     model: &Chosen,
     tools: &[Definition],
-    request: ai::Request,
+    mut request: ai::Request,
     message: Option<String>,
     last: bool,
 ) -> Result<Try, End> {
+    let sent = sight::measure(&mut request.messages);
+    let unsigned = request::is_unsigned(&request);
     // Tools that run together stop together.
     let stop = turn.stop.child_token();
     let snapshot = async {
@@ -308,11 +335,14 @@ async fn attempt(
         snapshot: start.clone(),
         started,
     };
-    let too_long = |error: &ai::AiError| {
-        matches!(error.reason(), ai::AiErrorReason::ContextOverflow | ai::AiErrorReason::PayloadTooLarge)
+    let too_much = |error: &ai::AiError| {
+        use ai::AiErrorReason::{ContextOverflow, InvalidReasoning, MediaLimit, PayloadTooLarge};
+        matches!(error.reason(), ContextOverflow | PayloadTooLarge | MediaLimit | InvalidReasoning)
     };
     let first = match first {
-        Some(Err(error)) if too_long(&error) => return Ok(Try::TooLong { error, begun: Box::new(begun) }),
+        Some(Err(error)) if too_much(&error) => {
+            return Ok(Try::Refused { error, begun: Box::new(begun), sent, unsigned });
+        }
         first => first,
     };
     turn.log.tell(begun).await?;
@@ -367,16 +397,19 @@ async fn attempt(
     answer.abandon(interrupted || stop.is_cancelled()).await?;
 
     let interrupted = declined || turn.stop.is_cancelled();
+    let reason = answer.finish.as_ref().map(|finish| finish.reason);
+    if failure.is_none() && reason == Some(ai::FinishReason::Unknown) {
+        let reason = ai::AiErrorReason::Provider { problem: ai::ProviderProblem::IncompleteStream, retry_after: None };
+        failure = Some(ai::AiError::new(reason, NO_REASON));
+    }
     if let Some(error) = failure.take_if(|error| !interrupted && error.is_retryable() && !answer.first_token) {
         return Ok(Try::Again { error, message: Some(answer.message) });
     }
-    let reason = answer.finish.as_ref().map(|finish| finish.reason);
     let error = match &failure {
         _ if interrupted => Some(Problem::aborted("Step interrupted")),
         Some(error) => Some(problem(error)),
-        None if matches!(reason, None | Some(ai::FinishReason::Unknown | ai::FinishReason::Error)) => {
-            let text = "The provider response ended with an unknown finish reason.";
-            Some(Problem::new("provider.invalid-output", text))
+        None if matches!(reason, None | Some(ai::FinishReason::Error)) => {
+            Some(Problem::new("provider.invalid-output", NO_REASON))
         }
         None if reason == Some(ai::FinishReason::ContentFilter) => {
             Some(Problem::new("provider.content-filter", "The provider blocked the response."))
@@ -402,7 +435,7 @@ async fn attempt(
     turn.log.tell(change).await?;
     match (error, failure) {
         _ if interrupted => Err(End::Interrupted),
-        (_, Some(error)) if error.is_retryable() => Ok(Try::Again { error, message: None }),
+        (_, Some(error)) if may_pass(&error, true) => Ok(Try::Again { error, message: None }),
         (Some(error), _) => Err(End::Failed(error)),
         (None, _) => Ok(Try::Answered {
             reason: reason.unwrap_or(ai::FinishReason::Stop),

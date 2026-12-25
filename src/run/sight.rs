@@ -5,6 +5,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use opencode_ai as ai;
 
+use super::limits::{Bounds, KINDS, Sent};
 use crate::media;
 use crate::model::Chosen;
 
@@ -21,7 +22,7 @@ struct Budget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Kind {
+pub enum Kind {
     Image,
     Audio,
     Video,
@@ -123,11 +124,32 @@ fn each(messages: &mut [ai::Message], mut look: impl FnMut(&Seen) -> Change) {
 }
 
 /// Makes the messages fit for the model.
-pub fn fit(messages: &mut [ai::Message], model: &Chosen) {
+pub fn fit(messages: &mut [ai::Message], model: &Chosen, bounds: &Bounds) {
     let api = model.handle.api().name().to_owned();
     each(messages, |seen| judge(seen, model, &api));
     thin_out(messages, &PICTURES, |kind| kind == Kind::Image);
     thin_out(messages, &RECORDINGS, |kind| matches!(kind, Kind::Audio | Kind::Video));
+    for (own, window) in KINDS.into_iter().zip(bounds.counts) {
+        if let Some(window) = window {
+            let budget = Budget { most: (usize::MAX, window.most), keep: (usize::MAX, window.keep) };
+            thin_out(messages, &budget, |kind| kind == own);
+        }
+    }
+    if let Some(window) = bounds.bytes {
+        thin_out(messages, &Budget { most: (window.most, usize::MAX), keep: (window.keep, usize::MAX) }, |_| true);
+    }
+}
+
+pub fn measure(messages: &mut [ai::Message]) -> Sent {
+    let mut sent = Sent::default();
+    each(messages, |seen| {
+        if let Some(index) = Kind::of(&seen.mime).and_then(|kind| KINDS.iter().position(|one| *one == kind)) {
+            sent.counts[index] += 1;
+            sent.bytes += seen.size;
+        }
+        Change::None
+    });
+    sent
 }
 
 fn judge(seen: &Seen, model: &Chosen, api: &str) -> Change {
@@ -209,10 +231,8 @@ fn farewell(kind: Kind, name: Option<&str>) -> String {
         );
     }
     let file = name.unwrap_or("the file");
-    format!(
-        "[This {} {reason} available. {careful} read {file} again or ask the user to attach it again.]",
-        kind.name()
-    )
+    let label = if kind == Kind::Pdf { "PDF" } else { kind.name() };
+    format!("[This {label} {reason} available. {careful} read {file} again or ask the user to attach it again.]")
 }
 
 #[cfg(test)]

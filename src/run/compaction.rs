@@ -195,7 +195,9 @@ pub async fn run(context: &Context<'_>, cause: Cause) -> Result<(), End> {
     let (model, account) = (model.reference.clone(), model.account.clone());
     let ended =
         Change::CompactionEnded { reason, model, account, text: summary.text, cost, tokens, keep: summary.keep };
-    Ok(turn.log.tell(ended).await?)
+    turn.log.tell(ended).await?;
+    turn.engine.limits.forget(&turn.log.session);
+    Ok(())
 }
 
 /// Sums up the whole conversation without telling anybody but the bill.
@@ -318,7 +320,7 @@ impl Work<'_> {
                         (fit, as_text) = (target, true);
                     }
                     _ => {
-                        let Some(wait) = patience.wait(&error) else { return Err(End::Failed(problem(&error))) };
+                        let Some(wait) = patience.wait(&error, false) else { return Err(End::Failed(problem(&error))) };
                         tokio::select! {
                             () = sleep(wait) => {}
                             () = turn.stop.cancelled() => return Err(End::Interrupted),

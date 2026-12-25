@@ -59,9 +59,22 @@ pub async fn references(Here(location): Here) -> Json<Value> {
     at(&location, json!([]))
 }
 
-/// What a session works towards. Goals cannot be set here yet.
-pub async fn goal() -> Json<Value> {
-    Json(json!({"output": null}))
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+pub struct Asked {
+    input: Of,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "object")]
+struct Of {
+    #[serde(rename = "sessionID")]
+    session: String,
+}
+
+/// What a session works towards.
+pub async fn goal(State(app): super::State, input::Json(asked): input::Json<Asked>) -> Result<Json<Value>> {
+    Ok(Json(json!({"output": app.engine.goal(asked.input.session).await?})))
 }
 
 /// What the agents in this folder may not do without being allowed to.

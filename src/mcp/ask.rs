@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use url::Url;
 
-use crate::form::{Answer, Choice, EVERYBODY, Field, Forms, Kind, New};
+use crate::form::{Answer, Choice, EVERYBODY, Field, Forms, Kind, New, Settled};
 use crate::id;
 use crate::project::Location;
 
@@ -95,7 +95,7 @@ impl Handler {
         let new = New { id: Some(form.clone()), title, metadata: Some(metadata), fields };
         let answer = self.forms.ask(EVERYBODY, self.location.clone(), new).await;
         self.links.lock().unwrap().retain(|_, known| *known != form);
-        answer.map_err(|error| ErrorData::invalid_params(error.to_string(), None))
+        answer.map(Settled::answer).map_err(|error| ErrorData::invalid_params(error.to_string(), None))
     }
 }
 
@@ -202,7 +202,7 @@ impl ClientHandler for Handler {
         let name = notice.params.as_ref().and_then(|params| params["elicitationId"].as_str());
         let form = name.and_then(|name| self.links.lock().unwrap().remove(name));
         if let (Some(form), Value::Object(done)) = (form, json!({LINK: true})) {
-            let _ = self.forms.reply(EVERYBODY, &form, Some(done));
+            let _ = self.forms.reply(EVERYBODY, &form, Settled::Answer(done));
         }
     }
 }

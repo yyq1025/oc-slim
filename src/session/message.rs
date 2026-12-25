@@ -2,7 +2,7 @@
 //! their own, so that a long answer is not rewritten with every step.
 
 use opencode_ai as ai;
-use rusqlite::{Connection, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use serde_with::skip_serializing_none;
@@ -605,22 +605,48 @@ pub fn update_part(db: &Connection, message: &str, ordinal: i64, part: &Part, no
     Ok(())
 }
 
-/// Tools that were called and never answered, with the answer they belong to.
-pub fn unsettled(db: &Connection, session: &str) -> Result<Vec<(String, ToolPart)>> {
+/// Answers since the last summary that were never finished, with the tools in them that nobody runs any more.
+pub fn unfinished(db: &Connection, session: &str) -> Result<Vec<(String, Vec<ToolPart>)>> {
     let mut statement = db.prepare_cached(
-        "SELECT p.message_id, p.data FROM session_part p JOIN session_message m ON m.id = p.message_id
-         WHERE p.session_id = ?1 AND p.type = 'tool' AND p.data ->> '$.state.status' IN ('streaming', 'running')
-         ORDER BY m.seq, p.ordinal",
+        "SELECT id FROM session_message WHERE session_id = ?1 AND type = 'assistant'
+         AND data ->> '$.time.completed' IS NULL AND seq >= COALESCE((
+             SELECT MAX(seq) FROM session_message
+             WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.status' = 'completed'), 0) ORDER BY seq",
     )?;
-    let rows = statement.query_map([session], |row| Ok((row.get(0)?, row.get::<_, Value>(1)?)))?;
+    let answers = statement.query_map([session], |row| row.get(0))?.collect::<Result<Vec<String>, _>>()?;
+    let mut parts = db.prepare_cached(
+        "SELECT data FROM session_part WHERE message_id = ?1 AND type = 'tool'
+         AND data ->> '$.state.status' IN ('streaming', 'running') ORDER BY ordinal",
+    )?;
     let mut found = vec![];
-    for row in rows {
-        let (message, data) = row?;
-        if let Part::Tool(tool) = serde_json::from_value(data)? {
-            found.push((message, *tool));
+    for id in answers {
+        take_out(db, session, &id)?;
+        let mut tools = vec![];
+        for data in parts.query_map([&id], |row| row.get::<_, Value>(0))? {
+            let mut data = data?;
+            stored::upgrade_part(&mut data);
+            if let Part::Tool(tool) = serde_json::from_value(data)? {
+                tools.push(*tool);
+            }
         }
+        found.push((id, tools));
     }
     Ok(found)
+}
+
+/// Older answers hold their parts themselves. To change them they have to be where all others are.
+fn take_out(db: &Connection, session: &str, id: &str) -> Result<()> {
+    let query =
+        "SELECT data, time_created FROM session_message WHERE id = ?1 AND json_array_length(data, '$.content') > 0";
+    let row = db.prepare_cached(query)?.query_row([id], |row| <(Value, i64)>::try_from(row)).optional()?;
+    let Some((mut data, created)) = row else { return Ok(()) };
+    stored::upgrade("assistant", &mut data);
+    for part in data["content"].as_array_mut().into_iter().flatten() {
+        add_part(db, session, id, &serde_json::from_value(part.take())?, created)?;
+    }
+    let query = "UPDATE session_message SET data = json_set(data, '$.content', json('[]')) WHERE id = ?1";
+    db.prepare_cached(query)?.execute([id])?;
+    Ok(())
 }
 
 /// Summaries that nobody writes any more, the newest first.

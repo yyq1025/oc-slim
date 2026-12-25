@@ -89,10 +89,20 @@ fn copy_messages(db: &Connection, line: &transcript::Line, parent: &str, last: i
     keep_files(db, new)?;
     // A summary names the first message that it keeps, and that one has another ID now.
     db.execute(
-        "UPDATE session_message SET data = json_set(data, '$.metadata.keepID', ?2 || (
-             SELECT seq FROM session_message kept WHERE kept.id = session_message.data ->> '$.metadata.keepID'))
-         WHERE session_id = ?1 AND type = 'compaction' AND data ->> '$.metadata.keepID' IS NOT NULL",
-        params![new, id],
+        "UPDATE session_message SET data = json_set(session_message.data, '$.metadata.keepID', ?2 || kept.seq)
+         FROM session_message kept WHERE session_message.session_id = ?1 AND session_message.type = 'compaction'
+         AND kept.session_id = ?3 AND kept.id = session_message.data ->> '$.metadata.keepID'",
+        params![new, id, parent],
+    )?;
+    // The work that it lists goes on in the original.
+    db.execute(
+        "UPDATE session_message SET data = CASE
+             WHEN json_remove(data -> '$.metadata', '$.subagents', '$.background') = '{}'
+             THEN json_remove(data, '$.metadata')
+             ELSE json_remove(data, '$.metadata.subagents', '$.metadata.background') END
+         WHERE session_id = ?1 AND type = 'compaction'
+         AND COALESCE(data -> '$.metadata.subagents', data -> '$.metadata.background') IS NOT NULL",
+        [new],
     )?;
     Ok(())
 }

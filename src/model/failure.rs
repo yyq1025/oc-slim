@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use opencode_ai::{AiError, AiErrorReason as Reason, NetworkPhase, ProviderProblem};
+use opencode_ai::{AiError, AiErrorReason as Reason, NetworkPhase, ProviderProblem, TransportOperation};
 
 use crate::session::message::{Problem, Response};
 
@@ -29,6 +29,7 @@ pub fn problem(error: &AiError) -> Problem {
         Reason::Authentication => "provider.auth",
         Reason::ContentFilter => "provider.content-filter",
         Reason::Provider { problem: ProviderProblem::Unknown, .. } => "provider.unknown",
+        Reason::Provider { problem: ProviderProblem::IncompleteStream, .. } => "provider.invalid-output",
         Reason::Provider { .. } => "provider.internal",
         Reason::InvalidOutput { .. } | Reason::Incomplete { .. } => "provider.invalid-output",
         Reason::Timeout { .. } | Reason::Network { .. } => "provider.transport",
@@ -56,6 +57,17 @@ fn unreachable(error: &AiError) -> Option<String> {
     Some(host.unwrap_or_else(|| "the provider".to_owned()))
 }
 
+/// Whether another try may help. If an answer broke off, it is worth one even where the first word never came.
+pub fn may_pass(error: &AiError, begun: bool) -> bool {
+    let is_cut_off = match error.reason() {
+        Reason::Provider { problem, .. } => *problem == ProviderProblem::IncompleteStream,
+        Reason::Network { operation, .. } => *operation == TransportOperation::Read,
+        Reason::Timeout { operation, .. } => *operation == Some(TransportOperation::Read),
+        _ => false,
+    };
+    error.is_retryable() || begun && is_cut_off
+}
+
 /// Counts how often the same request was tried.
 #[derive(Debug, Default)]
 pub struct Patience {
@@ -71,9 +83,10 @@ impl Patience {
         self.tries + 1
     }
 
-    /// How long to wait until the next try, or nothing if there is no point in it.
-    pub fn wait(&mut self, error: &AiError) -> Option<Duration> {
-        if !error.is_retryable() || error.message().contains("certificate") {
+    /// How long to wait until the next try, or nothing if there is no point in it. `begun` says whether a part of the
+    /// answer has arrived.
+    pub fn wait(&mut self, error: &AiError, begun: bool) -> Option<Duration> {
+        if !may_pass(error, begun) || error.message().contains("certificate") {
             return None;
         }
         self.tries += 1;
@@ -107,10 +120,10 @@ mod tests {
     fn waits_get_longer_and_end() {
         let error = AiError::new(Reason::Provider { problem: ProviderProblem::Internal, retry_after: None }, "down");
         let mut patience = Patience::default();
-        let waits: Vec<_> = std::iter::from_fn(|| patience.wait(&error)).collect();
+        let waits: Vec<_> = std::iter::from_fn(|| patience.wait(&error, false)).collect();
         assert_eq!(waits.len(), 10);
         assert!(waits[0] < Duration::from_millis(2_500) && waits[9] <= Duration::from_secs(12));
         let refused = AiError::new(Reason::Authentication, "no");
-        assert_eq!(Patience::default().wait(&refused), None);
+        assert_eq!(Patience::default().wait(&refused, true), None);
     }
 }

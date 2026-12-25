@@ -8,7 +8,7 @@ use axum::response::sse::{Event as Frame, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt, future, stream};
 use serde_json::{Value, json};
-use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::ReceiverStream;
 use url::form_urlencoded;
 use uuid::Uuid;
 
@@ -39,11 +39,7 @@ pub async fn events(State(app): super::State, RawQuery(query): RawQuery) -> Resp
         .collect();
     let hello = json!({"id": id::ascending("evt"), "type": "server.connected", "data": {"stream": Uuid::new_v4()}});
     let hello = [Frame::default().comment("heartbeat"), Frame::default().data(hello.to_string())];
-    let events = BroadcastStream::new(app.bus.subscribe())
-        // An error means that events were lost. The client has to connect and load everything again.
-        .take_while(|event| future::ready(event.is_ok()))
-        .filter_map(|event| future::ready(event.ok()))
-        .filter(move |event| future::ready(types.is_empty() || types.contains(&event.kind)))
+    let events = ReceiverStream::new(app.bus.follow(types))
         .filter_map(|event| future::ready(Frame::default().json_data(event).ok()));
     let feed = stream::iter(hello).chain(events).map(Ok::<_, Infallible>);
     let feed = feed.take_until(app.stop.clone().cancelled_owned());

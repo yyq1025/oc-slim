@@ -1,10 +1,10 @@
 //! The SQLite database. One thread owns the connection, so changes happen strictly one after another.
 
 use std::collections::HashSet;
-use std::fs::OpenOptions;
+use std::fs::{OpenOptions, Permissions};
 use std::ops::Deref;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
@@ -29,6 +29,8 @@ const OLD_FILES: [&str; 2] = ["auth.json", "opencode-next.db"];
 pub struct Database {
     connection: tokio_rusqlite::Connection,
     bus: Bus,
+    /// Where opencode keeps the files of messages.
+    media: PathBuf,
 }
 
 impl Database {
@@ -44,9 +46,10 @@ impl Database {
         OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
         let connection = tokio_rusqlite::Connection::open(path).await.with_context(|| format!("{}", path.display()))?;
         let media = paths.data.join("blobs");
-        let prepare = move |connection: &mut Connection| prepare(connection, identity, media);
+        let folder = media.clone();
+        let prepare = move |connection: &mut Connection| prepare(connection, identity, folder);
         connection.call(move |connection| prepare(connection).map_err(crate::error::Error::Internal)).await?;
-        Ok(Self { connection, bus })
+        Ok(Self { connection, bus, media })
     }
 
     /// Waits for running changes and leaves a single tidy file behind.
@@ -68,16 +71,34 @@ impl Database {
         &self,
         change: impl FnOnce(&mut Write) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let bus = self.bus.clone();
+        let (bus, media) = (self.bus.clone(), self.media.clone());
         let run = move |connection: &mut Connection| {
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut write = Write { transaction, events: vec![] };
+            let mut write = Write { transaction, events: vec![], forgotten: vec![] };
             let result = change(&mut write)?;
-            write.transaction.commit()?;
-            write.events.into_iter().for_each(|event| bus.publish(event));
+            let Write { transaction, events, forgotten } = write;
+            let mut unused = vec![];
+            for hash in forgotten {
+                if !transaction.prepare_cached("SELECT 1 FROM blob_v2 WHERE hash = ?1")?.exists([&hash])? {
+                    unused.push(media.join(hash));
+                }
+            }
+            transaction.commit()?;
+            unused.iter().for_each(|file| remove_file(file));
+            events.into_iter().for_each(|event| bus.publish(event));
             Ok(result)
         };
         Ok(self.connection.call(run).await?)
+    }
+}
+
+/// opencode writes these files so that nobody changes them by mistake.
+fn remove_file(path: &Path) {
+    let _ = std::fs::set_permissions(path, Permissions::from_mode(0o600));
+    if let Err(error) = std::fs::remove_file(path)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, "{} was not removed", path.display());
     }
 }
 
@@ -85,6 +106,8 @@ impl Database {
 pub struct Write<'c> {
     transaction: Transaction<'c>,
     events: Vec<Event>,
+    /// Files that may go once everything is stored.
+    forgotten: Vec<String>,
 }
 
 impl Deref for Write<'_> {
@@ -97,12 +120,19 @@ impl Deref for Write<'_> {
 impl Write<'_> {
     /// Takes the next number in the history of `aggregate`, a session or a project.
     pub fn number(&self, aggregate: &str) -> Result<i64> {
-        Ok(self.transaction.query_row(
+        // A lost number must not be given out again while something still has it.
+        let query = if aggregate.starts_with("ses_") {
+            "INSERT INTO event_sequence (aggregate_id, seq) SELECT ?1, 1 + MAX(
+                 COALESCE((SELECT seq FROM event_sequence WHERE aggregate_id = ?1), -1),
+                 COALESCE((SELECT MAX(seq) FROM event WHERE aggregate_id = ?1), -1),
+                 COALESCE((SELECT MAX(seq) FROM session_message WHERE session_id = ?1), -1),
+                 COALESCE((SELECT MAX(enqueued_seq) FROM session_inbox WHERE session_id = ?1), -1)) WHERE TRUE
+             ON CONFLICT (aggregate_id) DO UPDATE SET seq = excluded.seq RETURNING seq"
+        } else {
             "INSERT INTO event_sequence (aggregate_id, seq) VALUES (?1, 0)
-             ON CONFLICT (aggregate_id) DO UPDATE SET seq = seq + 1 RETURNING seq",
-            [aggregate],
-            |row| row.get(0),
-        )?)
+             ON CONFLICT (aggregate_id) DO UPDATE SET seq = seq + 1 RETURNING seq"
+        };
+        Ok(self.transaction.prepare_cached(query)?.query_row([aggregate], |row| row.get(0))?)
     }
 
     /// Leaves out the next `count` numbers.
@@ -123,6 +153,11 @@ impl Write<'_> {
     pub fn last_number(&self, aggregate: &str) -> Result<i64> {
         let query = "SELECT seq FROM event_sequence WHERE aggregate_id = ?1";
         Ok(self.transaction.query_row(query, [aggregate], |row| row.get(0))?)
+    }
+
+    /// Removes the file of a message from the disk, unless another message has the same.
+    pub fn forget(&mut self, hash: String) {
+        self.forgotten.push(hash);
     }
 
     /// An event without a place in a history.

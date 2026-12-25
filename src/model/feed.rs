@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::Catalog;
+use super::catalog::Picky;
 use super::shelf::Shelf;
 use super::workspace::Workspace;
 use crate::account::store::Store;
@@ -36,6 +37,7 @@ pub struct Models {
     pub accounts: Arc<Store>,
     workspace: Workspace,
     client: reqwest::Client,
+    picky: Picky,
 }
 
 impl Models {
@@ -45,7 +47,7 @@ impl Models {
         let stored = std::fs::read(&file).ok().and_then(|packed| Shelf::unpack(packed).ok());
         let shelf = RwLock::new(Arc::new(stored.unwrap_or_else(Shelf::bundled)));
         let workspace = Workspace::new(accounts.clone(), client.clone());
-        Self { shelf, file, home: paths.home.clone(), db, bus, accounts, workspace, client }
+        Self { shelf, file, home: paths.home.clone(), db, bus, accounts, workspace, client, picky: Picky::default() }
     }
 
     /// What can be used with these settings.
@@ -59,7 +61,9 @@ impl Models {
         let recent = self.db.read(recent).await?;
         let offer = self.workspace.offer().await;
         let shelf = self.shelf.read().unwrap().clone();
-        Ok(Catalog::new(entries, shelf, self.accounts.all(), offer, recent, self.home.clone()))
+        let mut catalog = Catalog::new(entries, shelf, self.accounts.all(), offer, recent, self.home.clone());
+        catalog.picky = self.picky.clone();
+        Ok(catalog)
     }
 
     /// Notices when the workspace of the user gets or loses models.

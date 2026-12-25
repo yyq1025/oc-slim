@@ -32,8 +32,8 @@ pub enum Body {
     Template(String),
     /// A tool server has the text.
     Prompt { server: String, prompt: Prompt },
-    /// Known, but cannot be used yet.
-    Later,
+    /// Works towards a goal over many rounds.
+    Goal,
 }
 
 impl Command {
@@ -75,7 +75,7 @@ pub fn all(entries: &[Entry], project: &Path, prompts: Vec<(String, Prompt)>) ->
         Command::new(name, prompt.description.clone(), Body::Prompt { server, prompt })
     }));
     let goal = "keep working until an objective is met [pause|resume|clear]";
-    built_in.push(Command::new("goal", Some(goal.to_owned()), Body::Later));
+    built_in.push(Command::new("goal", Some(goal.to_owned()), Body::Goal));
     let configured = entries.iter().flat_map(|entry| match entry {
         Entry::Document { info, .. } => {
             let commands = info.commands.iter().flatten();

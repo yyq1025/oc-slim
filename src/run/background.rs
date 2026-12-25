@@ -37,7 +37,7 @@ impl Note {
         Self { id: None, text, description: None, metadata: Some(metadata), delivery: Delivery::Steer }
     }
 
-    fn item(self) -> (String, Item) {
+    pub(super) fn item(self) -> (String, Item) {
         let mut payload = json!({"text": self.text});
         if let Some(description) = self.description {
             payload["description"] = description.into();

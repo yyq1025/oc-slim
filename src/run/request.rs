@@ -47,7 +47,7 @@ pub fn build(
 ) -> ai::Request {
     let system = system(turn, model, tools, instructions);
     let mut messages = messages(history, model);
-    sight::fit(&mut messages, model);
+    sight::fit(&mut messages, model, &turn.engine.limits.bounds(&turn.log.session, model));
     if last {
         messages.push(ai::Message::assistant_text(LAST_STEP));
     }
@@ -59,6 +59,23 @@ pub fn build(
     let mut request = ai::Request::messages(model.handle.clone(), messages).system(system).tools(definitions);
     request.max_tokens = model.told(model.room(size, MARGIN));
     finish(request, turn, model)
+}
+
+/// Whether it carries thoughts with an empty signature, though nobody has said whether the provider minds.
+pub fn is_unsigned(request: &ai::Request) -> bool {
+    let key = request.model.metadata_key();
+    let is_empty = |part: &ai::AssistantContentPart| match part {
+        ai::AssistantContentPart::Reasoning(thought) if !thought.text.trim().is_empty() => {
+            let native = thought.native.as_ref().and_then(|native| native.get(key)?.get("signature"));
+            native.is_some_and(|signature| signature == "")
+        }
+        _ => false,
+    };
+    let is_message = |message: &ai::Message| match message {
+        ai::Message::Assistant(message) => message.content.iter().any(is_empty),
+        _ => false,
+    };
+    request.model.compatibility().require_signature.is_none() && request.messages.iter().any(is_message)
 }
 
 /// A request without tools or a conversation.
@@ -103,7 +120,7 @@ fn is_hex(byte: u8) -> bool {
     matches!(byte, b'0'..=b'9' | b'a'..=b'f')
 }
 
-fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {
+pub fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {
     let one = |(_, message): &(String, Message)| match message {
         Message::System { text } => vec![ai::Message::system(text)],
         Message::Assistant(answer) => self::answer(answer, model),

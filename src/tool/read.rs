@@ -76,7 +76,8 @@ impl Tool for Read {
         {
             path = Path::new(&path).with_file_name(&name).to_string_lossy().into_owned();
             target = Target::new(call.turn, &path, call.turn.here(), Kind::File);
-            approve(call, &target).await?;
+            // It is in the same folder, so only the file itself is new.
+            approve_file(call, &target).await?;
             result = open(&target, &path, offset, limit).await;
         }
         if let Ok(Opened { oversized: Some(line), .. }) = &result
@@ -99,6 +100,10 @@ async fn approve(call: &Call<'_>, target: &Target) -> Result<(), Failure> {
     if let Some(wish) = outside(std::slice::from_ref(target)) {
         call.ask(wish).await?;
     }
+    approve_file(call, target).await
+}
+
+async fn approve_file(call: &Call<'_>, target: &Target) -> Result<(), Failure> {
     let (resources, save) = (vec![target.name.clone()], vec!["*".to_owned()]);
     call.ask(Wish { action: "read", resources, save, metadata: None }).await
 }
@@ -456,9 +461,11 @@ async fn instructions(call: &Call<'_>, target: &Target) -> Result<(), Failure> {
     let here = crate::git::real(call.turn.here());
     let start = if path.is_dir() { Some(path.as_path()) } else { path.parent() };
     let folders = start.into_iter().flat_map(Path::ancestors).take_while(|folder| !here.starts_with(folder));
+    let claude = call.turn.engine.paths.switches.claude_prompt;
+    let names = &INSTRUCTIONS[..1 + usize::from(claude)];
     let found: Vec<(String, String)> = folders
         .filter_map(|folder| {
-            let file = INSTRUCTIONS.iter().map(|name| folder.join(name)).find(|file| file.is_file())?;
+            let file = names.iter().map(|name| folder.join(name)).find(|file| file.is_file())?;
             let text = std::fs::read_to_string(&file).ok().filter(|_| file != path)?;
             Some((file.to_string_lossy().into_owned(), text))
         })

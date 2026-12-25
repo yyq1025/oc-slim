@@ -85,6 +85,12 @@ impl fmt::Display for Missing {
 }
 
 impl Chosen {
+    /// Where requests go, as far as it matters for what is accepted there.
+    pub fn route(&self) -> String {
+        let Model { provider, id, .. } = &self.reference;
+        format!("{provider}/{id}/{}", self.handle.base_url().unwrap_or_default())
+    }
+
     /// This model as a reader of a conversation.
     pub fn reader(&self) -> Reader {
         Reader::Model { model: self.reference.clone(), account: self.account.clone() }

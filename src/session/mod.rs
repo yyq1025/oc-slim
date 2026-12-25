@@ -7,6 +7,7 @@ pub mod inbox;
 pub mod instruction;
 pub mod list;
 mod live;
+mod media;
 pub mod message;
 pub mod plain;
 pub mod stats;
@@ -180,7 +181,7 @@ pub struct Cache {
 #[skip_serializing_none]
 #[derive(Debug, Clone, Serialize)]
 pub struct Times {
-    created: i64,
+    pub created: i64,
     updated: i64,
     busy: Option<i64>,
     idle: Option<i64>,
@@ -218,13 +219,19 @@ impl New {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename = "object")]
 pub struct Update {
     pub title: Option<String>,
     metadata: Option<Metadata>,
     permissions: Option<Rules>,
     archived: Option<bool>,
+}
+
+impl Update {
+    pub fn title(title: String) -> Self {
+        Self { title: Some(title), ..Self::default() }
+    }
 }
 
 pub struct Sessions {
@@ -405,7 +412,7 @@ pub fn get(db: &Connection, id: &str) -> Result<Session> {
     find(db, id)?.ok_or_else(|| Error::SessionNotFound(id.to_owned()))
 }
 
-fn find(db: &Connection, id: &str) -> Result<Option<Session>> {
+pub fn find(db: &Connection, id: &str) -> Result<Option<Session>> {
     let mut statement = db.prepare_cached("SELECT * FROM session_v2 WHERE id = ?1")?;
     Ok(statement.query_row([id], session).optional()?)
 }
@@ -439,14 +446,21 @@ fn session(row: &Row) -> rusqlite::Result<Session> {
         },
         title: row.get("title")?,
         subpath: row.get::<_, Option<String>>("path")?.filter(|path| !path.is_empty()),
-        metadata: parsed(row, "metadata")?,
+        metadata: parsed(row, "metadata")?.and_then(shown),
         permissions: parsed(row, "permission")?,
         revert: revert(row)?,
         location: Location { directory: row.get("directory")? },
     })
 }
 
-/// A column that holds JSON.
+/// Where opencode notes the folder that an agent has changed to. Clients do not see it.
+const FOLDER: &str = "$opencode_experimental_cwd";
+
+fn shown(mut metadata: Metadata) -> Option<Metadata> {
+    let noted = metadata.0.shift_remove(FOLDER).is_some();
+    (!noted || !metadata.0.is_empty()).then_some(metadata)
+}
+
 /// In older rows the files have another name for their path.
 fn revert(row: &Row) -> rusqlite::Result<Option<Revert>> {
     let Some(mut value) = row.get::<_, Option<Value>>("revert")? else { return Ok(None) };
@@ -458,6 +472,7 @@ fn revert(row: &Row) -> rusqlite::Result<Option<Revert>> {
     read(value).map(Some)
 }
 
+/// A column that holds JSON.
 fn parsed<T: serde::de::DeserializeOwned>(row: &Row, name: &str) -> rusqlite::Result<Option<T>> {
     let Some(value) = row.get::<_, Option<Value>>(name)? else { return Ok(None) };
     read(value).map(Some)

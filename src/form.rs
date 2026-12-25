@@ -148,8 +148,30 @@ pub type Answer = Map<String, Value>;
 #[serde(tag = "status", rename_all = "lowercase")]
 enum State {
     Pending,
-    Answered { answer: Answer },
-    Cancelled,
+    Answered {
+        answer: Answer,
+    },
+    Cancelled {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+}
+
+/// What became of a question.
+#[derive(Debug, Clone)]
+pub enum Settled {
+    Answer(Answer),
+    /// The user does not answer, maybe with a word to the agent instead.
+    Dismissed(Option<String>),
+}
+
+impl Settled {
+    pub fn answer(self) -> Option<Answer> {
+        match self {
+            Self::Answer(answer) => Some(answer),
+            Self::Dismissed(_) => None,
+        }
+    }
 }
 
 struct Entry {
@@ -157,7 +179,7 @@ struct Entry {
     location: Location,
     state: State,
     done: Option<Instant>,
-    waits: Option<oneshot::Sender<Option<Answer>>>,
+    waits: Option<oneshot::Sender<Settled>>,
 }
 
 pub struct Forms {
@@ -174,18 +196,18 @@ impl Forms {
         self.add(session, location, new, None)
     }
 
-    /// Shows a form and waits for the answer; `None` if the user dismisses it. Dropping the future takes it back.
-    pub async fn ask(&self, session: &str, location: Location, new: New) -> Result<Option<Answer>> {
+    /// Shows a form and waits for the answer. Dropping the future takes it back.
+    pub async fn ask(&self, session: &str, location: Location, new: New) -> Result<Settled> {
         struct TakenBack<'a>(&'a Forms, String);
         impl Drop for TakenBack<'_> {
             fn drop(&mut self) {
-                let _ = self.0.settle(&self.1, None);
+                let _ = self.0.settle(&self.1, Settled::Dismissed(None));
             }
         }
         let (sender, answered) = oneshot::channel();
         let form = self.add(session, location, new, Some(sender))?;
         let _taken_back = TakenBack(self, form.id);
-        Ok(answered.await.unwrap_or_default())
+        Ok(answered.await.unwrap_or(Settled::Dismissed(None)))
     }
 
     fn add(
@@ -193,7 +215,7 @@ impl Forms {
         session: &str,
         location: Location,
         new: New,
-        waits: Option<oneshot::Sender<Option<Answer>>>,
+        waits: Option<oneshot::Sender<Settled>>,
     ) -> Result<Form> {
         check_fields(&new.fields).map_err(Error::Refused)?;
         let id = new.id.unwrap_or_else(|| id::ascending("frm"));
@@ -231,18 +253,18 @@ impl Forms {
     }
 
     /// Answers a form, or dismisses it.
-    pub fn reply(&self, session: &str, id: &str, answer: Option<Answer>) -> Result<()> {
+    pub fn reply(&self, session: &str, id: &str, reply: Settled) -> Result<()> {
         self.find(session, id)?;
-        self.settle(id, answer)
+        self.settle(id, reply)
     }
 
     pub fn dismiss_all(&self, session: &str) {
         for form in self.list(Some(session), None) {
-            let _ = self.settle(&form.id, None);
+            let _ = self.settle(&form.id, Settled::Dismissed(None));
         }
     }
 
-    fn settle(&self, id: &str, answer: Option<Answer>) -> Result<()> {
+    fn settle(&self, id: &str, reply: Settled) -> Result<()> {
         let mut entries = self.entries.lock().unwrap();
         let entry = entries.iter_mut().find(|entry| entry.form.id == id);
         let entry = entry.ok_or_else(|| Error::FormNotFound(id.to_owned()))?;
@@ -250,22 +272,22 @@ impl Forms {
             return Err(Error::FormSettled(id.to_owned()));
         }
         let session = &entry.form.session;
-        let event = match &answer {
-            Some(answer) => {
+        let event = match &reply {
+            Settled::Answer(answer) => {
                 check_answer(&entry.form.fields, answer)
                     .map_err(|message| Error::FormAnswer { id: id.to_owned(), message })?;
                 Event::new("form.replied", json!({"id": id, "sessionID": session, "answer": answer}))
             }
-            None => Event::new("form.cancelled", json!({"id": id, "sessionID": session})),
+            Settled::Dismissed(_) => Event::new("form.cancelled", json!({"id": id, "sessionID": session})),
         };
         self.bus.publish(event.at(entry.location.clone()));
         entry.done = Some(Instant::now());
-        entry.state = match &answer {
-            Some(answer) => State::Answered { answer: answer.clone() },
-            None => State::Cancelled,
+        entry.state = match reply.clone() {
+            Settled::Answer(answer) => State::Answered { answer },
+            Settled::Dismissed(message) => State::Cancelled { message },
         };
         if let Some(waits) = entry.waits.take() {
-            let _ = waits.send(answer);
+            let _ = waits.send(reply);
         }
         Ok(())
     }

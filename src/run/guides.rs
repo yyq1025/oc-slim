@@ -93,7 +93,7 @@ fn files(turn: &Turn, pages: &HashMap<String, Guide>) -> Vec<Guide> {
     let own = [Some(paths.config.join("AGENTS.md")), claude.then(|| paths.home.join(".claude/CLAUDE.md"))];
     let mut guides: Vec<Guide> = own.iter().flatten().find_map(|path| read(&real(path))).into_iter().collect();
     let (here, project, home) = (real(turn.here()), real(&turn.project.directory), real(&paths.home));
-    let is_inside = here.starts_with(&project);
+    let is_inside = paths.switches.project && here.starts_with(&project);
     if is_inside {
         let names = ["AGENTS.md", "CLAUDE.md"].into_iter().take(1 + usize::from(claude));
         let top = if here.starts_with(&home) { &home } else { &project };

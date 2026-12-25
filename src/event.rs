@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 use crate::id;
 use crate::project::Location;
@@ -69,5 +69,26 @@ impl Bus {
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.0.subscribe()
+    }
+
+    /// Only events of these `types`, or all if there are none. Each listener has a queue of its own, so that one who
+    /// wants little is not cut off because much else happens.
+    pub fn follow(&self, types: Vec<String>) -> mpsc::Receiver<Event> {
+        let (sender, queue) = mpsc::channel(QUEUE);
+        let mut events = self.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    event = events.recv() => event,
+                    () = sender.closed() => return,
+                };
+                // Events were lost. The listener has to connect and load everything again.
+                let Ok(event) = event else { return };
+                if (types.is_empty() || types.contains(&event.kind)) && sender.try_send(event).is_err() {
+                    return;
+                }
+            }
+        });
+        queue
     }
 }

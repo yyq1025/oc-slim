@@ -9,8 +9,10 @@ mod compaction;
 mod estimate;
 mod fork;
 mod generate;
+mod goal;
 mod guides;
 mod instructions;
+mod limits;
 mod prompt;
 mod relocate;
 mod request;
@@ -52,7 +54,7 @@ use crate::permission::{Permissions, judge, never};
 use crate::project::{Location, Project, Projects};
 use crate::session::change::{Place, Reason, StepEnd, Trigger, record};
 use crate::session::inbox::{self, Delivery, Item, Next, Reach, Waiting};
-use crate::session::message::{self, Problem};
+use crate::session::message::{self, Problem, ToolState};
 use crate::session::{self, Change, Effect, Rule, Session, Sessions};
 use crate::shell::Shells;
 use crate::snapshot::Snapshots;
@@ -64,6 +66,8 @@ use ahead::Ahead;
 pub use background::{Note, Wanted};
 use compaction::{Cause, Context};
 pub use estimate::Estimate;
+use goal::Goals;
+use limits::Limits;
 pub use request::USER_AGENT;
 pub use send::{Extras, MentionedAgent, NamedSkill, Send};
 use step::Outcome;
@@ -111,6 +115,8 @@ pub struct Engine {
     /// Sessions whose title is being thought up.
     titles: Mutex<HashSet<String>>,
     ahead: Ahead,
+    limits: Limits,
+    goals: Goals,
     /// Sessions whose files are being taken back, or that go on from there.
     rewinding: Locks<String>,
     /// Sessions that will be gone in a moment.
@@ -127,6 +133,8 @@ struct Active {
     again: bool,
     /// The parent of this subagent does not want to hear how it ends.
     silent: bool,
+    /// Nobody works on it; it is only kept from being worked on.
+    paused: bool,
     finished: CancellationToken,
 }
 
@@ -252,6 +260,8 @@ impl Engine {
             active: Mutex::default(),
             titles: Mutex::default(),
             ahead: Ahead::default(),
+            limits: Limits::default(),
+            goals: Goals::default(),
             rewinding: Locks::default(),
             deleting: Mutex::default(),
             shutdown: CancellationToken::new(),
@@ -289,7 +299,13 @@ impl Engine {
             return;
         }
         let stop = self.shutdown.child_token();
-        let entry = Active { stop: stop.clone(), again: false, silent: false, finished: CancellationToken::new() };
+        let entry = Active {
+            stop: stop.clone(),
+            again: false,
+            silent: false,
+            paused: false,
+            finished: CancellationToken::new(),
+        };
         active.insert(session.to_owned(), entry);
         self.tasks.spawn(self.clone().work(session.to_owned(), stop, start));
     }
@@ -368,6 +384,8 @@ impl Engine {
         // The number of the next request in this turn; nothing between two turns.
         let mut step = (start == Start::Continue).then_some(1);
         let mut entering = true;
+        // Whether the model has had a part in it.
+        let mut worked = false;
         let mut nudges = step::Nudges::default();
         loop {
             let reach = match step {
@@ -383,14 +401,27 @@ impl Engine {
                 }
                 Next::Nothing if step.is_none() => {
                     let session = log.session.clone();
-                    match self.db.write(move |write| ring(write, &session, false)).await? {
-                        true => continue,
-                        false => return Ok(()),
+                    if self.db.write(move |write| ring(write, &session, false)).await? {
+                        continue;
                     }
+                    let session = log.session.clone();
+                    let is_empty = async || {
+                        let session = session.clone();
+                        self.db.read(move |db| Ok(inbox::list(db, &session)?.is_empty())).await
+                    };
+                    if !worked || !is_empty().await? {
+                        return Ok(());
+                    }
+                    self.pursue(&log, stop).await?;
+                    if is_empty().await? {
+                        return Ok(());
+                    }
+                    continue;
                 }
                 _ => {}
             }
             let turn = self.turn(&log, stop).await?;
+            self.remind(&turn).await?;
             let parts = instructions::read(&turn).await?;
             let promote = log.clone();
             let deliver = self.db.write(move |write| {
@@ -412,6 +443,7 @@ impl Engine {
                 Outcome::GoOn => Some(number + 1),
                 Outcome::Done => None,
             };
+            worked = true;
         }
     }
 
@@ -538,30 +570,34 @@ impl Engine {
     async fn settle(&self, log: &Log) -> Result<()> {
         let log = log.clone();
         let settle = move |write: &mut Write| {
-            for (message, tool) in message::unsettled(write, &log.session)? {
-                let error = Problem::aborted(format!("Tool execution interrupted: {}", tool.name));
-                let executed = tool.executed == Some(true);
-                let failed = Change::ToolFailed {
-                    message,
-                    id: tool.id,
-                    error,
-                    content: None,
-                    metadata: None,
-                    executed,
-                    native: None,
-                };
-                log.record(write, failed)?;
+            for (message, tools) in message::unfinished(write, &log.session)? {
+                for tool in tools {
+                    let metadata = match tool.state {
+                        ToolState::Running { metadata, .. } if !metadata.is_empty() => Some(metadata),
+                        _ => None,
+                    };
+                    let child = metadata.as_ref().filter(|_| tool.name == "subagent");
+                    let child = child.and_then(|metadata| metadata.get("sessionID")?.as_str());
+                    let child = child.map(|child| format!(" (sessionID: {child})")).unwrap_or_default();
+                    let error = Problem::aborted(format!("Tool execution interrupted: {}{child}", tool.name));
+                    let failed = Change::ToolFailed {
+                        message: message.clone(),
+                        id: tool.id,
+                        error,
+                        content: None,
+                        metadata,
+                        executed: tool.executed == Some(true),
+                        native: None,
+                    };
+                    log.record(write, failed)?;
+                }
+                let error = Some(Problem::aborted("Step interrupted"));
+                log.record(write, Change::StepFailed(Box::new(StepEnd { message, error, ..StepEnd::default() })))?;
             }
             for (id, reason) in message::unfinished_summaries(write, &log.session)? {
                 let error = Problem::new("compaction.interrupted", "Compaction was interrupted");
                 let input = Some(id);
                 log.record(write, Change::CompactionFailed { reason, input, error, cost: None, tokens: None })?;
-            }
-            if let Some((message, answer)) = message::latest_assistant(write, &log.session)?
-                && answer.time.completed.is_none()
-            {
-                let error = Some(Problem::aborted("Step interrupted"));
-                log.record(write, Change::StepFailed(Box::new(StepEnd { message, error, ..StepEnd::default() })))?;
             }
             Ok(())
         };
@@ -581,7 +617,7 @@ impl Engine {
             })
             .await?;
         let interrupted = match self.active.lock().unwrap().get(session) {
-            Some(active) if !active.stop.is_cancelled() => {
+            Some(active) if !active.paused && !active.stop.is_cancelled() => {
                 active.stop.cancel();
                 true
             }
@@ -646,7 +682,8 @@ impl Engine {
     /// The sessions that are being worked on.
     pub fn active(&self) -> Value {
         let active = self.active.lock().unwrap();
-        active.keys().map(|id| (id.clone(), json!({"type": "running"}))).collect()
+        let working = active.iter().filter(|(_, active)| !active.paused);
+        working.map(|(id, _)| (id.clone(), json!({"type": "running"}))).collect()
     }
 
     /// Returns when nobody works on the session any more.

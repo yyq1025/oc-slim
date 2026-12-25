@@ -65,8 +65,13 @@ impl Engine {
         if active.contains_key(session) {
             return Err(Error::Busy(session.to_owned()));
         }
-        let entry =
-            Active { stop: CancellationToken::new(), again: false, silent: false, finished: CancellationToken::new() };
+        let entry = Active {
+            stop: CancellationToken::new(),
+            again: false,
+            silent: false,
+            paused: true,
+            finished: CancellationToken::new(),
+        };
         active.insert(session.to_owned(), entry);
         Ok(Pause { engine: self, session })
     }
@@ -88,7 +93,8 @@ impl Engine {
         let (id, wanted) = (log.session.clone(), to.clone());
         let read = move |db: &rusqlite::Connection| {
             let (boundary, _) = message::one(db, &id, &wanted)?;
-            Ok((session::get(db, &id)?.revert, message::since(db, &id, boundary)?))
+            // What an answer has changed itself stays if one goes back to that answer.
+            Ok((session::get(db, &id)?.revert, message::since(db, &id, boundary + 1)?))
         };
         let (before, messages) = self.db.read(read).await?;
         let undone = before.as_ref().and_then(|revert| revert.snapshot.clone());
@@ -149,7 +155,11 @@ impl Engine {
             log.tell(Change::Cleared {}).await?;
         }
         // Something may have come in while nobody listened.
-        self.poke(session, Start::Fresh);
+        let query = "SELECT 1 FROM session_v2 WHERE id = ?1 AND doorbell = 1";
+        let id = log.session.clone();
+        if self.db.read(move |db| Ok(db.prepare_cached(query)?.exists([&*id])?)).await? {
+            self.poke(session, Start::Fresh);
+        }
         Ok(())
     }
 
