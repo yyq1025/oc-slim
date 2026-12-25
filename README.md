@@ -84,6 +84,18 @@ uses this server, also `opencode -s` to go on with a session, until the server s
 
 Without `--as-opencode`, nothing is started, so that nobody takes the place of opencode by accident.
 
+### For scripts and other agents
+
+```bash
+oc-slim --as-opencode run "What does this project do?"
+```
+
+This is `opencode run` with oc-slim behind it, and takes the same options. Runs at the same time share one server: three took about
+140 MB together, and a single one with opencode's own server about 230 MB (macOS). While oc-slim is running, plain `opencode run`
+uses it too.
+
+Nobody is there to answer, so whatever needs permission is refused. `--auto` allows it instead, except what your settings deny.
+
 ## What to know
 
 - It has been used on macOS with an Apple chip. On Linux (x64) it was installed and did the work of the table above, but nobody
