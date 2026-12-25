@@ -298,7 +298,8 @@ impl Engine {
         };
         let write = move |write: &mut Write| {
             // The last server may have told it already.
-            let known = inbox::find(write, &left.notice)?.is_some() || message::delivered(write, &left.notice)?.is_some();
+            let known =
+                inbox::find(write, &left.notice)?.is_some() || message::delivered(write, &left.notice)?.is_some();
             if !known {
                 note(write, &left.session, message, left.is_subagent())?;
             }

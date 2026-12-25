@@ -237,15 +237,18 @@ impl Left {
                 let any = self.output.as_ref().or(self.error.as_ref()).map_or("Subagent cancelled", String::as_str);
                 let nothing = "Subagent completed without a text response.";
                 let mut body = said(any, nothing, "Subagent failed", any);
-                let running: Vec<_> =
-                    self.work["outstanding"].as_array().into_iter().flatten().filter_map(|work| line(work, child)).collect();
+                let running: Vec<_> = self.work["outstanding"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|work| line(work, child))
+                    .collect();
                 if !running.is_empty() {
                     body = format!("{body}\n\nBackground work still running:\n{}", running.join("\n"));
                 }
                 let shown = if state == "completed" && !running.is_empty() { "running" } else { state };
-                attributes = format!(
-                    "kind=\"subagent\" sessionID=\"{child}\" state=\"{shown}\" description=\"{title}\""
-                );
+                attributes =
+                    format!("kind=\"subagent\" sessionID=\"{child}\" state=\"{shown}\" description=\"{title}\"");
                 (body, title, json!({"source": "subagent", "childID": child, "agent": agent, "state": state}))
             }
             _ => return None,

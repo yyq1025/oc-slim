@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use tree_sitter::{Node, Parser};
+use nix::unistd::User;
+
+use super::scan::{self, Dialect, Opaque};
 
 /// What a script does, as far as it can be told without running it.
 #[derive(Debug, Default, PartialEq)]
@@ -17,17 +19,6 @@ pub struct Command {
     pub text: String,
     /// The pattern that approves commands like this one.
     pub pattern: String,
-}
-
-/// Why a script cannot be told apart.
-#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
-pub enum Opaque {
-    #[error("unterminated-quote")]
-    Quote,
-    #[error("invalid-structure")]
-    Structure,
-    #[error("dynamic-execution")]
-    Dynamic,
 }
 
 /// Programs whose first argument says what they do, as `git status`.
@@ -50,210 +41,211 @@ const THREE_WORDS_AFTER: &[&str] = &[
     "pnpm run", "podman container", "podman image", "pulumi stack", "terraform workspace", "vault auth", "vault kv",
     "yarn dlx", "yarn run",
 ];
-const CHANGE_FOLDER: &[&str] = &["cd", "chdir", "popd", "pushd"];
+const CHANGE_FOLDER: &[&str] = &["cd", "chdir", "popd", "pushd", "push-location", "set-location"];
 
-pub fn parse(script: &str, home: &Path) -> Result<Script, Opaque> {
-    let mut parser = Parser::new();
-    parser.set_language(&tree_sitter_bash::LANGUAGE.into()).map_err(|_| Opaque::Structure)?;
-    let tree = parser.parse(script, None).ok_or(Opaque::Structure)?;
-    let root = tree.root_node();
-    if root.has_error() {
-        return Err(if quotes_match(script) { Opaque::Structure } else { Opaque::Quote });
-    }
-    let mut reader = Reader { source: script, home, script: Script::default() };
-    reader.visit(root)?;
-    Ok(reader.script)
+/// Where a script runs.
+pub struct Place<'a> {
+    pub shell: &'a Path,
+    pub folder: &'a Path,
+    pub home: &'a Path,
 }
 
-fn quotes_match(script: &str) -> bool {
-    let (mut open, mut escaped) = (None, false);
-    for c in script.chars() {
-        match (open, c) {
-            _ if escaped => escaped = false,
-            (None | Some('"'), '\\') => escaped = true,
-            (None, '\'' | '"') => open = Some(c),
-            (Some(quote), c) if quote == c => open = None,
-            _ => {}
+pub fn parse(script: &str, place: &Place) -> Result<Script, Opaque> {
+    let dialect = match place.shell.file_name().map(|name| name.to_ascii_lowercase()) {
+        Some(name) if name == "bash" => Dialect::Bash,
+        Some(name) if name == "zsh" => Dialect::Zsh,
+        _ => Dialect::Posix,
+    };
+    let mut found = Script::default();
+    for command in scan::scan(script, dialect)? {
+        if command.declares {
+            continue;
         }
-    }
-    open.is_none()
-}
-
-struct Reader<'a> {
-    source: &'a str,
-    home: &'a Path,
-    script: Script,
-}
-
-impl<'a> Reader<'a> {
-    fn text(&self, node: Node) -> &'a str {
-        &self.source[node.byte_range()]
-    }
-
-    fn visit(&mut self, node: Node) -> Result<(), Opaque> {
-        match node.kind() {
-            "command" => self.command(node, node.end_byte())?,
-            "redirected_statement" => return self.redirected(node),
-            _ => {}
+        if let Some(end) = command.redirect_end {
+            let space = command.text[end..].chars().next().filter(|c| matches!(c, '\t' | '\n')).unwrap_or(' ');
+            let pattern = format!("{}{space}*", &command.text[..end]);
+            found.commands.push(Command { text: command.text, pattern });
+            continue;
         }
-        self.children(node)
-    }
-
-    fn children(&mut self, node: Node) -> Result<(), Opaque> {
-        let mut cursor = node.walk();
-        node.named_children(&mut cursor).try_for_each(|child| self.visit(child))
-    }
-
-    /// A redirection belongs to the command before it. After a loop or a block it stands for itself.
-    fn redirected(&mut self, node: Node) -> Result<(), Opaque> {
-        let body = node.child_by_field_name("body");
-        let last = body.and_then(last_command);
-        let mut cursor = node.walk();
-        let redirects: Vec<_> = node.named_children(&mut cursor).filter(|child| Some(*child) != body).collect();
-        match (body, last) {
-            (Some(body), Some(last)) => self.until(body, last, node.end_byte())?,
-            (body, _) => {
-                if let Some(body) = body {
-                    self.visit(body)?;
-                }
-                if let Some(first) = redirects.first() {
-                    let text = self.source[first.start_byte()..node.end_byte()].trim_end();
-                    let sign = text.split_whitespace().next().unwrap_or(text);
-                    self.add(text, format!("{sign} *"));
-                }
-            }
-        }
-        redirects.into_iter().try_for_each(|redirect| self.children(redirect))
-    }
-
-    /// Visits `node`, where the command `last` reaches up to `end`.
-    fn until(&mut self, node: Node, last: Node, end: usize) -> Result<(), Opaque> {
-        if node == last {
-            self.command(node, end)?;
-            return self.children(node);
-        }
-        let mut cursor = node.walk();
-        let children: Vec<_> = node.named_children(&mut cursor).collect();
-        for child in children {
-            match child.byte_range().contains(&last.start_byte()) {
-                true => self.until(child, last, end)?,
-                false => self.visit(child)?,
-            }
-        }
-        Ok(())
-    }
-
-    fn command(&mut self, node: Node, end: usize) -> Result<(), Opaque> {
-        let mut cursor = node.walk();
-        let words: Vec<&str> = node
-            .named_children(&mut cursor)
-            .filter(|child| !child.kind().ends_with("_redirect") && child.kind() != "variable_assignment")
-            .map(|child| self.text(child))
-            .collect();
-        let text = self.source[node.start_byte()..end].trim_end();
-        if words.is_empty() {
-            return Ok(());
-        }
-        // An alias can give any name to any command.
-        if words[0] == "alias" && words.iter().any(|word| word.contains('=')) {
-            return Err(Opaque::Dynamic);
-        }
-        let start = words.iter().position(|word| !matches!(*word, "builtin" | "command")).unwrap_or(0);
-        if CHANGE_FOLDER.contains(&words[start]) {
-            let folders = self.folders(&words[start..]);
+        if let Some(start) = folder_command(&command.raw) {
+            let folders = place.folders(&command, start);
             let known = folders.iter().all(Option::is_some) && !folders.is_empty();
-            self.script.folders.extend(folders.into_iter().flatten());
+            found.folders.extend(folders.into_iter().flatten());
             if known && start == 0 {
-                return Ok(());
+                continue;
             }
         }
-        self.add(text, format!("{} *", prefix(&words).join(" ")));
-        Ok(())
+        let words = &command.raw[..command.before_redirect.unwrap_or(command.raw.len())];
+        let pattern = format!("{} *", prefix(words).join(" "));
+        found.commands.push(Command { text: command.text, pattern });
     }
+    Ok(found)
+}
 
-    fn add(&mut self, text: &str, pattern: String) {
-        self.script.commands.push(Command { text: text.to_owned(), pattern });
+/// Which word is the `cd`, if there is one, perhaps behind `builtin` or `command`.
+fn folder_command(words: &[String]) -> Option<usize> {
+    let mut position = 0;
+    while let Some(wrapper @ ("builtin" | "command")) = words.get(position).map(String::as_str) {
+        position += 1;
+        while let Some(option) = words.get(position).filter(|word| word.starts_with('-')) {
+            position += 1;
+            if option == "--" {
+                break;
+            }
+            // `command -v cd` only looks for it.
+            if wrapper == "command" && option[1..].trim_start_matches('p').starts_with(['v', 'V']) {
+                return None;
+            }
+        }
     }
+    words.get(position).is_some_and(|word| CHANGE_FOLDER.contains(&word.as_str())).then_some(position)
+}
 
-    /// Where a `cd` goes; nothing for a place that only the shell knows.
-    fn folders(&self, words: &[&str]) -> Vec<Option<PathBuf>> {
-        if words[0] == "popd" {
+impl Place<'_> {
+    /// Where the `cd` at `start` goes; nothing for a place that only the shell knows.
+    fn folders(&self, command: &scan::Command, start: usize) -> Vec<Option<PathBuf>> {
+        if command.raw[start] == "popd" {
             return vec![];
         }
         let mut options = true;
         let mut places = vec![];
-        for word in &words[1..] {
-            match *word {
-                "--" if options => options = false,
-                "-" => places.push(None),
-                word if options && word.starts_with('-') => {}
-                word => places.push(self.folder(word)),
+        for (word, raw) in command.words.iter().zip(&command.raw).skip(start + 1) {
+            let word = is_fixed(raw).then_some(word.as_str());
+            match word {
+                Some("--") if options => options = false,
+                Some("-") => places.push(None),
+                Some(word) if options && word.starts_with('-') => {}
+                word => places.push(word.and_then(|word| self.folder(word, raw.starts_with('~')))),
             }
         }
         places
     }
 
-    fn folder(&self, word: &str) -> Option<PathBuf> {
-        match word.strip_prefix('~') {
-            None => plain(word).map(PathBuf::from),
-            Some("") => Some(self.home.to_owned()),
-            Some(rest) => plain(rest.strip_prefix('/')?).map(|rest| self.home.join(rest)),
+    fn folder(&self, word: &str, expands: bool) -> Option<PathBuf> {
+        if word.contains('`') {
+            return None;
+        }
+        let Some(rest) = word.strip_prefix('~') else { return Some(word.into()) };
+        let (name, inside) = rest.split_once('/').unwrap_or((rest, ""));
+        let inside = inside.trim_start_matches('/');
+        let under = |folder: &Path| if inside.is_empty() { folder.to_owned() } else { folder.join(inside) };
+        match name {
+            "" => Some(under(self.home)),
+            _ if !expands => Some(word.into()),
+            "+" => Some(under(self.folder)),
+            // Folders that were visited before.
+            _ if name.trim_start_matches(['-', '+']).chars().all(|c| c.is_ascii_digit()) => None,
+            _ if !name.contains(|c: char| !c.is_ascii_alphanumeric() && !"._-".contains(c))
+                && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') =>
+            {
+                User::from_name(name).ok()?.map(|user| under(&user.dir))
+            }
+            _ => Some(word.into()),
         }
     }
 }
 
-/// The simple command that `node` ends with.
-fn last_command(node: Node) -> Option<Node> {
-    match node.kind() {
-        "command" => Some(node),
-        "pipeline" | "list" | "negated_command" => {
-            last_command(node.named_child(u32::try_from(node.named_child_count()).ok()?.checked_sub(1)?)?)
-        }
-        _ => None,
-    }
-}
-
-fn prefix<'w, 'a>(words: &'w [&'a str]) -> &'w [&'a str] {
-    let two = words.get(1).map(|second| format!("{} {second}", words[0]));
+fn prefix(words: &[String]) -> &[String] {
+    let first = words.first().map_or("", String::as_str);
+    let two = words.get(1).map(|second| format!("{first} {second}"));
     let count = match () {
         () if two.is_some_and(|two| THREE_WORDS_AFTER.contains(&two.as_str())) => 3,
-        () if THREE_WORDS.contains(&words[0]) => 3,
-        () if TWO_WORDS.contains(&words[0]) => 2,
+        () if THREE_WORDS.contains(&first) => 3,
+        () if TWO_WORDS.contains(&first) => 2,
         () => 1,
     };
     &words[..count.min(words.len())]
 }
 
-/// A word without its quotes, or nothing if the shell would replace a part of it.
-fn plain(word: &str) -> Option<String> {
-    let mut text = String::new();
-    let mut quote = None;
-    let mut rest = word.chars();
-    while let Some(c) = rest.next() {
+/// Whether the shell always reads the same text in this word. File patterns count as text, as long as they cannot
+/// lead to a hidden folder such as `..`.
+fn is_fixed(raw: &str) -> bool {
+    let mut braces: Vec<bool> = vec![];
+    let (mut quote, mut escapes, mut globs) = (None, false, false);
+    // Of the current part of the path: whether it starts with a dot, and whether it has a pattern.
+    let (mut dot, mut pattern) = (None, false);
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let next = rest.chars().next();
+        let expands =
+            || next.is_some_and(|c| c.is_ascii_alphanumeric() || "_@*#?$!({[-".contains(c)) || rest.starts_with("\\\n");
+        let mut text = Some((c, false));
         match (quote, c) {
-            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
-            (Some('\''), c) => text.push(c),
-            (_, '$' | '`') => return None,
-            (Some(_), '\\') => match rest.next()? {
-                c @ ('"' | '\\' | '$' | '`') => text.push(c),
-                c => text.extend(['\\', c]),
-            },
-            (Some(_), c) => text.push(c),
-            (None, '\'' | '"') => quote = Some(c),
-            (None, '\\') => text.push(rest.next()?),
-            (None, '*' | '?' | '[' | '{') => return None,
-            (None, c) => text.push(c),
+            (Some('\''), '\'') | (Some('$'), '\'') | (Some('"'), '"') => {
+                quote = None;
+                text = None;
+            }
+            (Some('$'), '\\') => {
+                escapes = true;
+                if globs {
+                    return false;
+                }
+                rest = rest.get(next.map_or(0, char::len_utf8)..).unwrap_or_default();
+                text = None;
+            }
+            (Some('\'' | '$'), _) => {}
+            (Some(_), '\\') if next.is_some_and(|next| "$`\"\\\n".contains(next)) => {
+                rest = &rest[1..];
+                text = next.filter(|next| *next != '\n').map(|next| (next, false));
+            }
+            (_, '`') => return false,
+            (Some(_), '$') if expands() => return false,
+            (Some(_), _) => {}
+            (None, '\\') => {
+                rest = rest.get(next.map_or(0, char::len_utf8)..).unwrap_or_default();
+                text = next.filter(|next| *next != '\n').map(|next| (next, false));
+            }
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                text = None;
+            }
+            (None, '$') if matches!(next, Some('\'' | '"')) => {
+                quote = if next == Some('"') { next } else { Some('$') };
+                rest = &rest[1..];
+                text = None;
+            }
+            (None, '$') if expands() => return false,
+            (None, '<' | '>' | '=') if next == Some('(') => return false,
+            (None, '{') => braces.push(false),
+            (None, '}') if braces.pop() == Some(true) => return false,
+            (None, '*' | '?' | '[') => text = Some((c, true)),
+            (None, _) => {
+                if (c == ',' || c == '.' && next == Some('.'))
+                    && let Some(list) = braces.last_mut()
+                {
+                    *list = true;
+                }
+            }
+        }
+        let Some((c, glob)) = text else { continue };
+        globs |= glob;
+        if escapes && globs {
+            return false;
+        }
+        if c == '/' {
+            (dot, pattern) = (None, false);
+            continue;
+        }
+        let dot = *dot.get_or_insert(c == '.');
+        pattern |= glob;
+        if dot && pattern {
+            return false;
         }
     }
-    Some(text)
+    quote.is_none()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn place(shell: &str) -> Place<'_> {
+        Place { shell: Path::new(shell), folder: Path::new("/work"), home: Path::new("/home/u") }
+    }
+
     fn read(script: &str) -> (Vec<(String, String)>, Vec<String>) {
-        let found = parse(script, Path::new("/home/u")).unwrap();
+        let found = parse(script, &place("sh")).unwrap();
         let commands = found.commands.into_iter().map(|command| (command.text, command.pattern)).collect();
         (commands, found.folders.iter().map(|folder| folder.to_string_lossy().into_owned()).collect())
     }
@@ -328,26 +320,25 @@ mod tests {
         }
     }
 
+    /// Scripts from the tests of the original and changed ones, with what the original finds in them.
     #[test]
-    #[ignore = "prints what is found in CASES"]
-    fn print_cases() {
-        let cases = std::fs::read_to_string(std::env::var("CASES").unwrap()).unwrap();
-        for line in cases.lines() {
-            let (script, dialect, _): (String, String, serde_json::Value) = serde_json::from_str(line).unwrap();
-            let found = match parse(&script, Path::new("/home/u")) {
+    fn same_as_the_original() {
+        for line in include_str!("scan/cases.jsonl").lines() {
+            let (script, dialect, wanted): (String, String, serde_json::Value) = serde_json::from_str(line).unwrap();
+            let found = match parse(&script, &place(&dialect)) {
                 Ok(found) => serde_json::json!({
                     "commands": found.commands.iter().map(|c| [&c.text, &c.pattern]).collect::<Vec<_>>(),
                     "folders": found.folders,
                 }),
                 Err(reason) => reason.to_string().into(),
             };
-            println!("CASE {}", serde_json::json!([script, dialect, found]));
+            assert_eq!(found, wanted, "{dialect}: {script}");
         }
     }
 
     #[test]
     fn opaque() {
-        let read = |script| parse(script, Path::new("/")).unwrap_err();
+        let read = |script| parse(script, &place("sh")).unwrap_err();
         assert_eq!(read("echo 'open"), Opaque::Quote);
         assert_eq!(read("ls &&"), Opaque::Structure);
         assert_eq!(read("alias a='rm x'"), Opaque::Dynamic);

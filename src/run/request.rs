@@ -138,10 +138,7 @@ fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Message> {
 
 /// Whether the model is told this as something the user says.
 pub fn is_users(message: &Message) -> bool {
-    !matches!(
-        message,
-        Message::System { .. } | Message::ModelSwitched { .. } | Message::Assistant(_) | Message::Other
-    )
+    !matches!(message, Message::System { .. } | Message::ModelSwitched { .. } | Message::Assistant(_) | Message::Other)
 }
 
 /// What the model reads of a message that is not its own.
@@ -285,7 +282,10 @@ fn answer(answer: &Assistant, model: &Chosen) -> Vec<ai::Message> {
         && is_same_account(answer.account.as_deref(), model.account.as_deref());
     let key = model.handle.metadata_key().to_owned();
     let named = |native: &Option<Native>| {
-        native.clone().filter(|native| !native.is_empty()).map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
+        native
+            .clone()
+            .filter(|native| !native.is_empty())
+            .map(|native| ai::NativeMetadata::from([(key.clone(), native)]))
     };
     let native = |native: &Option<Native>| named(native).filter(|_| is_own);
     // The provider may not have finished with the last piece of a cut off answer.

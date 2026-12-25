@@ -2,6 +2,7 @@
 
 pub mod ending;
 pub mod parse;
+pub mod scan;
 
 use std::collections::VecDeque;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};

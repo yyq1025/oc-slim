@@ -34,7 +34,7 @@ indexmap = { version = "2", features = ["serde"] }
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json", "serde"] }
 mime_guess = { version = "2.0.5", default-features = false, features = ["rev-mappings"] }
-nix = { version = "0.32.0", features = ["feature", "signal"] }
+nix = { version = "0.32.0", features = ["feature", "signal", "user"] }
 notify-debouncer-mini = "0.8"
 nucleo-matcher = "0.3.1"
 opencode-ai = { version = "0.1.1", default-features = false, features = [
@@ -75,8 +75,6 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tree-sitter = "0.27.3"
-tree-sitter-bash = "0.25.1"
 unicode-normalization = "0.1.26"
 url = "2.5"
 uuid = { version = "1", features = ["serde", "v4"] }

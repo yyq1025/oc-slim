@@ -161,7 +161,8 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
             // Now that the session rests, there is time for it.
             let session = turn.log.session.clone();
             let reader = model.reader();
-        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
+            let read =
+                move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
             let (system, history) = turn.engine.db.read(read).await?;
             let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
             turn.engine.ahead.prepare(&context, context.estimate());

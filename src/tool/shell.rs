@@ -14,7 +14,8 @@ use crate::permission::{Wish, has_ban};
 use crate::script::book::head;
 use crate::session::message::{Content, Problem};
 use crate::shell::ending::{Ending, capture, capture_up_to};
-use crate::shell::parse::{Opaque, Script, parse};
+use crate::shell::parse::{Place, Script, parse};
+use crate::shell::scan::Opaque;
 use crate::shell::{Info, Start, Status};
 
 const TIMEOUT: Duration = Duration::from_secs(2 * 60);
@@ -221,7 +222,9 @@ async fn ended(command: &str, info: &Info, limit: Option<Duration>) -> Result<Ou
 /// Asks for the folders outside the project first, then for every command in the script.
 async fn approve(call: &Call<'_>, command: &str, folder: &Target) -> Result<(), Failure> {
     let turn = call.turn;
-    let script = match parse(command, &turn.engine.paths.home) {
+    let shell = turn.shell();
+    let place = Place { shell: &shell, folder: &folder.path, home: &turn.engine.paths.home };
+    let script = match parse(command, &place) {
         Ok(script) => script,
         Err(reason) => return approve_whole(call, command, reason).await,
     };
