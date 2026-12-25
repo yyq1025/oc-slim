@@ -17,7 +17,7 @@ flowchart LR
     style server stroke-width:3px
 ```
 
-| | oc-slim | opencode 2.6.7 | [jcode](https://github.com/1jehuang/jcode) 1.11.7 | [Crush](https://github.com/charmbracelet/crush) 1.2.1 | [pi](https://github.com/earendil-works/pi) 1.11.0 |
+| | oc‑slim | opencode 2.6.7 | [jcode](https://github.com/1jehuang/jcode) 1.11.7 | [Crush](https://github.com/charmbracelet/crush) 1.2.1 | [pi](https://github.com/earendil-works/pi) 1.11.0 |
 |---|---|---|---|---|---|
 | 1 session, short tasks | **39 MB** | 294 MB | 68 MB | 91 MB | 91 MB |
 | 5 sessions, short tasks | **44 MB** | 352 MB | 74 MB | 92 MB | 298 MB |
