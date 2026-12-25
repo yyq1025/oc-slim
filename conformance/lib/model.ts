@@ -20,6 +20,9 @@ export class Model {
   size: (body: Body) => number = () => 10
   /** How long a summary takes, in milliseconds. */
   summary = 0
+  /** Every answer is a tool call that ends in the middle. */
+  cutting = false
+  failing = false
   /** Refuses a request as too long, the way the provider does. */
   refuses: (body: Body) => boolean = () => false
   private readonly server
@@ -81,6 +84,7 @@ export class Model {
         { headers: { "content-type": "text/event-stream" } },
       )
     if (this.gate) await this.gate
+    if (this.cutting && body.tools?.length) return stream([chunk({ role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_t${turn}`, type: 'function', function: { name: 'write', arguments: '{"path":"a.txt","content":"aaa' } }] }), ...end('length')])
     if (this.refuses(body)) return Response.json({ error: { message: "This model's maximum context length is 4096 tokens.", type: "invalid_request_error", code: "context_length_exceeded" } }, { status: 400 })
     if (said.includes("<template>")) { await Bun.sleep(this.summary); return say(SUMMARY) }
     // The title is thought up beside the answer. It comes late, so that the two always end in the same order.

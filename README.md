@@ -3,7 +3,8 @@
 The server of opencode 2.6.7, rewritten in Rust with less in it. The interface of opencode works with it as it is.
 
 How we know that it behaves the same: 94 scenarios were recorded with a trimmed copy of the original server, and have to give
-the same replies, events, model input and database rows here. See [`conformance/`](conformance).
+the same replies, events, model input and database rows here. 63 more were recorded with the released opencode 2.6.7, for what the
+copy says nothing about: old data, single models, settings, and what goes wrong. See [`conformance/`](conformance).
 
 ## This is an experiment
 
@@ -69,6 +70,8 @@ Why use it: with ten sessions answering at once it took 19 MB of memory, and ope
 - Open terminals of opencode end when its server stops.
 - Server plugins of opencode do not run, and opencode's remote access is off.
 - Sessions with a model behind a subscription login can be read. To go on, choose a model with an API key.
+- Tools that are missing: making pictures and videos, `classify`, automations, starting or moving a session from within a session,
+  and worktrees. The skill for the browser is missing too.
 - Only the terminal interface and `opencode run`, `session`, `models`, `mcp`, `service` and `stats` have tests.
   Worktrees, pairing and the limits of an OpenCode plan (`/usage`) do not work in the terminal either.
 
@@ -80,6 +83,10 @@ the same to us, we stop.
 
 `bun conformance/takeover.ts` tests all of this with the installed opencode in folders of its own, and
 `bun conformance/launch.ts` tests how it opens and stops.
+
+These variables of opencode work as they do there (with `serve --own`, they begin with `OC_SLIM_`): `OPENCODE_CONFIG`,
+`_CONFIG_CONTENT`, `_DISABLE_PROJECT_CONFIG`, `_DISABLE_CLAUDE_CODE`, `_DISABLE_CLAUDE_CODE_PROMPT`, `_DISABLE_CLAUDE_CODE_SKILLS`,
+and `_FLAGS`, of which only `project_overlay` does something. These are ours:
 
 | Variable | Meaning |
 |---|---|
@@ -93,7 +100,11 @@ the same to us, we stop.
 cargo build && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
-All 94 scenarios give the same result.
+All 94 scenarios give the same result. So do all 63 comparisons with the released opencode:
+
+```bash
+bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+```
 
 `oc-slim serve --own` is for such tests. The server then stays away from opencode: its settings are in `~/.config/oc-slim` (or `OC_SLIM_CONFIG_DIR`),
 its database is `~/.local/share/oc-slim/oc-slim.db` (or `OC_SLIM_DB`), it listens on port 4096, and it prints a random password unless
@@ -129,7 +140,9 @@ other libraries that are not counted. Counted for opencode: `core`, `server`, `p
 | `project.rs`, `git.rs` | which project a folder belongs to |
 | `db/`, `event.rs` | the database, and the events that go out once a change is stored |
 | `session/` | sessions and their messages; `change.rs` is the only place that writes them |
-| `run/` | the work on a session: `mod.rs` decides when, `step.rs` asks the model once, `request.rs` says what, `instructions.rs` keeps the system prompt; then one file for each thing that can be done with a session: `send`, `slash` (commands), `rewind`, `turn_diff`, `fork`, `relocate`, `generate`, `title`, `background`, `subagent` |
+| `run/` | the work on a session: `mod.rs` decides when, `step.rs` asks the model once, `request.rs` says what, `instructions.rs` keeps the system prompt; then one file for each thing that can be done with a session: `send`, `slash` (commands), `rewind`, `turn_diff`, `fork`, `relocate`, `generate`, `title`, `background`, `subagent`, `goal` |
+| `run/limits.rs`, `run/sight.rs` | how many pictures and other files a provider takes, and what is left out |
+| `run/guides.rs`, `switches.rs` | instructions from files and web pages; environment variables and flags |
 | `run/compaction.rs`, `run/ahead.rs` | sums up a conversation that gets too long, and does so before it is needed; `estimate.rs` guesses sizes |
 | `attachment.rs`, `media.rs` | files that come along with a message; large pictures are made smaller |
 | `skill/`, `command.rs`, `markdown.rs` | skills and commands from the user's folders |
@@ -144,7 +157,7 @@ other libraries that are not counted. Counted for opencode: `core`, `server`, `p
 | `tool/` | one file for each tool; `Tool` is the trait, and `mod.rs` checks the input, the rules and the size of the output; `check.rs` compares the input with the schema, `repair.rs` mends what is nearly right |
 | `script/`, `tool/execute.rs` | Code Mode: scripts that use many tools at once. `mod.rs` is the world a script sees, `catalog.rs` and `words.rs` find tools, `signature.rs` writes schemas as TypeScript, `fetch.rs` is its `fetch`, `book.rs` keeps the list of calls that clients show |
 | `permission.rs`, `form.rs` | what the user is asked |
-| `shell/` | runs commands; `parse.rs` finds out what a script would do |
+| `shell/` | runs commands; `parse.rs` and `scan/` find out what a script would do |
 | `snapshot.rs` | remembers the files before and after each step in a git folder of its own |
 
 At most one task works on a session. It holds a cancellation token, and everything it starts is a future it polls, so
@@ -169,6 +182,8 @@ never hear of something that is not stored.
   plan, Poe, Snowflake, Azure CLI, the OpenCode account. API keys work.
 - Servers for models on this computer or in a company (Ollama, LM Studio, vLLM, LiteLLM and others) are not found by
   themselves. They can be written into the settings.
+- Tool servers cannot be told who the user is (`identity` in the settings).
+- OpenAI is asked with one HTTP request after another; opencode keeps a WebSocket open.
 - Models that the Rust SDK cannot reach are left out of the list.
 - Skills are not fetched from web addresses, and there are no references to other repositories.
 - Tool servers: one connection for each folder instead of a shared one; no MCP Apps, Skills or Events.
@@ -194,10 +209,11 @@ In use: `axum`, `tower-http` (compression), `tokio`, `serde`, `rusqlite` with `t
 `jsonc-parser` (edits settings and keeps comments), `etcetera` (folders), `petname`, `thiserror`, `tracing`, `clap`,
 `opencode-ai` (models), `ignore`, `globset`, `grep-searcher` and `grep-regex` (parts of ripgrep), `similar` (patches),
 `strsim` (names that look alike), `nucleo-matcher` (finds files), `htmd` (web pages), `rmcp` (tool servers and their
-logins), `flate2`, `tree-sitter-bash`, `nix` (stops whole process groups), `image` (makes pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
+logins), `flate2`, `nix` (stops whole process groups), `image` (makes pictures smaller), `serde-saphyr` (the head of Markdown files), `walkdir`.
 
 `psychoscript` runs the scripts of Code Mode. It is the engine that opencode uses, in its own Rust version. A script
 reaches nothing but what the server hands to it. `icu_segmenter` splits languages without spaces into words.
 
-Written by hand, because nothing ready fits: the search services, the exact wording of input errors, the rules for other
+Written by hand, because nothing ready fits: the reader of shell scripts (it follows the one of opencode, because the rules of what
+needs a permission depend on it), the search services, the exact wording of input errors, the rules for other
 web sites together with the CORS headers, and the IDs that sort by time.

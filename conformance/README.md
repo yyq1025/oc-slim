@@ -34,6 +34,22 @@ two places that name the same message still have to name the same message.
 
 `endpoints.txt` lists the 108 endpoints; a full run reports any that no scenario calls.
 
+## Compare with the released opencode
+
+```sh
+bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+bun conformance/official.ts "…" OC_SLIM "a part of a name"
+```
+
+The recording above comes from a trimmed copy, and from one made-up model and a new database. `official/` asks what those cannot
+answer: rows of other versions of opencode, the prompts and tools of single models, scripts that try to get around the rules,
+settings from everywhere, answers that break off, and `/goal`. `official/answers.json` holds what opencode 2.6.7 did. To ask it
+again, with opencode 2.6.7 installed (it runs in folders of its own):
+
+```sh
+bun conformance/official.ts --record
+```
+
 ## Random order
 
 ```sh
