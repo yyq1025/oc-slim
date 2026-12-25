@@ -6,7 +6,7 @@ use rusqlite::{Connection, params};
 use serde_json::{json, to_value};
 
 use super::background::{Note, note};
-use super::{Engine, Log, Start, rewind, ring};
+use super::{Engine, Log, rewind, ring};
 use crate::db::Write;
 use crate::error::Result;
 use crate::id;
@@ -39,29 +39,27 @@ impl Engine {
             }
             let item = Item { kind: "user".to_owned(), payload: to_value(message)?, delivery: Delivery::Steer };
             log.record(write, Change::Enqueued { id: id::ascending("msg"), item })?;
-            ring(write, &log.session, true)?;
+            ring(write, &log.session)?;
             if new {
                 // Whoever calls it off from here on has to wait for the database, and finds all of it there.
                 engine.jobs.add(job, None);
             }
             Ok(())
         };
-        self.db.write(assign).await?;
-        self.poke(&child, Start::Fresh);
-        Ok(())
+        self.db.write(assign).await
     }
 
     /// Reports work that was called off before it began.
     pub(super) async fn give_up(self: &Arc<Self>, log: &Log) -> Result<()> {
         if self.jobs.is_cancelled(&log.session) {
-            self.finish(log, Change::Interrupted { reason: Reason::User }, 0).await?;
+            self.finish(log, Change::Interrupted { reason: Reason::User }, None).await?;
         }
         Ok(())
     }
 
     /// Writes down that the work on a session is over. If it is a subagent, its parent learns of it in the same breath.
-    /// `begun` is the number of the event with which the work began.
-    pub(super) async fn finish(self: &Arc<Self>, log: &Log, end: Change, begun: i64) -> Result<()> {
+    /// `begun` is the number of the event with which the work began. Work that never began has no end either.
+    pub(super) async fn finish(self: &Arc<Self>, log: &Log, end: Change, begun: Option<i64>) -> Result<()> {
         let id = log.session.to_string();
         let parent = match end {
             // The next server goes on with it.
@@ -72,11 +70,13 @@ impl Engine {
         let still_running = self.still_running(&id).await?;
         let finished = self.jobs.finish(&id);
         let job = finished.as_ref().map(|finished| finished.job.clone());
-        let quiet = self.deleting.lock().unwrap().contains(&parent) || self.is_silent(&id);
+        let quiet = self.turns.is_leaving(&parent) || self.turns.is_silent(&id);
         let (log, told) = (log.clone(), parent.clone());
         let write = move |write: &mut Write| {
-            let report = outcome(write, &log.session, &end, begun, job.is_some())?;
-            log.record(write, end)?;
+            let report = outcome(write, &log.session, &end, begun.unwrap_or_default(), job.is_some())?;
+            if begun.is_some() {
+                log.record(write, end)?;
+            }
             if let Some(job) = &job {
                 job.forget(write)?;
             }
@@ -96,9 +96,7 @@ impl Engine {
             }
             Ok(added)
         };
-        if self.db.write(write).await? {
-            self.poke(&parent, Start::Fresh);
-        }
+        self.db.write(write).await?;
         Ok(())
     }
 
@@ -122,7 +120,7 @@ impl Engine {
         }
         // Somebody may also have written to one of them directly.
         for id in family.iter().filter(|id| *id != child && !known.contains(id)) {
-            if self.active.lock().unwrap().contains_key(id) {
+            if self.turns.is_busy(id) {
                 let session = self.sessions.get(id).await?;
                 let agent = session.agent.map_or_else(|| "subagent".to_owned(), |agent| agent.0);
                 let title = session.title.unwrap_or_else(|| "Subagent".to_owned());

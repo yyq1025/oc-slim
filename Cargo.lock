@@ -682,6 +682,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fail-parallel"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c29b33a0187823f1fa88b36980227dc96c7504ede2288e7d2a77d9d6d88b260c"
+dependencies = [
+ "log",
+ "once_cell",
+ "rand 0.9.5",
+ "tokio",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2021,6 +2033,7 @@ dependencies = [
  "chrono",
  "clap",
  "etcetera",
+ "fail-parallel",
  "flate2",
  "futures-util",
  "gethostname",

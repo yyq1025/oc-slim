@@ -860,4 +860,50 @@ export const probes: Record<string, Probe> = {
         return [last?.[5], await inbox(t, id)]
       })),
   },
+  "a refusal while more waits": {
+    config: () => ({ permissions: [...allow.permissions, { action: "shell", resource: "*", effect: "ask" }] }),
+    run: async (t) => {
+      const ask =
+        'DO question {"questions":[{"question":"Which?","header":"Pick","options":[{"label":"A","description":"a"}]}]}'
+      const shell = 'DO shell {"command":"printf one"}'
+      const out: Record<string, unknown> = {}
+      const play = async (name: string, first: string, delivery: string, dies: boolean) => {
+        const id = await t.session(name)
+        if (dies) {
+          await t.say(id, "DO slow")
+          await t.streaming(id)
+        }
+        await t.say(id, first)
+        if (dies) await t.say(id, "two", { delivery })
+        return async () => {
+          const isForm = first === ask
+          const wanted = await (isForm ? t.form(id) : t.permission(id))
+          if (!dies) await t.say(id, "two", { delivery })
+          if (isForm) await t.server.fetch("DELETE", `/api/session/${id}/form/${wanted.id}`)
+          else await t.answer(id, wanted, "reject")
+          await sleep(500)
+          await t.idle(id)
+          out[name] = {
+            waiting: await inbox(t, id),
+            story: (await story(t, id)).map((m) => [m[0], m[5]?.slice(0, 20)]),
+          }
+        }
+      }
+      const kinds = [["question", ask], ["shell", shell]] as const
+      for (const dies of [false, true]) {
+        const ends = []
+        for (const [kind, first] of kinds) {
+          for (const delivery of dies ? ["queue"] : ["steer", "queue"]) {
+            ends.push(await play(`${kind}, ${delivery}${dies ? ", after a crash" : ""}`, first, delivery, dies))
+          }
+        }
+        if (dies) {
+          await t.server.kill("SIGKILL")
+          await t.server.start()
+        }
+        await Promise.all(ends.map((end) => end()))
+      }
+      return out
+    },
+  },
 }

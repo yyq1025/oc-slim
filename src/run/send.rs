@@ -9,14 +9,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::to_value;
 use serde_with::skip_serializing_none;
 
-use super::{Engine, Log, Start, rewind, ring};
+use super::{Engine, Log, rewind, ring};
 use crate::attachment::{self, Mention, Named};
 use crate::error::{Error, Result};
-use crate::id;
 use crate::session::inbox::{self, Delivery, Item, Waiting};
 use crate::session::message::{self, UsedSkill, User};
 use crate::session::{Change, MessageId, Metadata};
 use crate::skill;
+use crate::{id, pause};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename = "object")]
@@ -85,6 +85,7 @@ impl Engine {
         let session = log.session.to_string();
         let item = Item { kind: "user".to_owned(), payload: to_value(message)?, delivery };
         let _turn = self.rewinding.lock(session.clone()).await;
+        pause::at("send", &session).await;
         let waiting = self.db.write(move |write| {
             if let Some(known) = known(write, &log.session, &id, "user", "Prompt message")? {
                 return Ok(known);
@@ -93,15 +94,11 @@ impl Engine {
             rewind::commit(write, &log)?;
             log.record(write, Change::Enqueued { id: id.clone(), item })?;
             if wake {
-                ring(write, &log.session, true)?;
+                ring(write, &log.session)?;
             }
             inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the message is gone").into())
         });
-        let waiting = waiting.await?;
-        if wake {
-            self.poke(&session, Start::Fresh);
-        }
-        Ok(waiting)
+        waiting.await
     }
 
     /// Reads everything that comes along, so that later changes to it do not matter.
@@ -140,27 +137,25 @@ impl Engine {
 
     pub async fn redeliver(self: &Arc<Self>, session: &str, id: String, delivery: Delivery) -> Result<()> {
         let log = self.log(session).await?;
-        let changed = self.db.write(move |write| match inbox::find(write, &id)? {
-            Some(waiting) if *waiting.session == *log.session => {
-                if waiting.item.delivery == delivery {
-                    return Ok(false);
+        self.db
+            .write(move |write| match inbox::find(write, &id)? {
+                Some(waiting) if *waiting.session == *log.session => {
+                    if waiting.item.delivery == delivery {
+                        return Ok(());
+                    }
+                    log.record(write, Change::DeliveryChanged { id, delivery })?;
+                    if delivery == Delivery::Steer {
+                        ring(write, &log.session)?;
+                    }
+                    Ok(())
                 }
-                log.record(write, Change::DeliveryChanged { id, delivery })?;
-                if delivery == Delivery::Steer {
-                    ring(write, &log.session, true)?;
+                _ => {
+                    let name = if delivery == Delivery::Steer { "steer" } else { "queue" };
+                    let message = format!("Pending input cannot change to {name}: {id}");
+                    Err(Error::Conflict { message, resource: id })
                 }
-                Ok(true)
-            }
-            _ => {
-                let name = if delivery == Delivery::Steer { "steer" } else { "queue" };
-                let message = format!("Pending input cannot change to {name}: {id}");
-                Err(Error::Conflict { message, resource: id })
-            }
-        });
-        if changed.await? {
-            self.poke(session, Start::Fresh);
-        }
-        Ok(())
+            })
+            .await
     }
 }
 

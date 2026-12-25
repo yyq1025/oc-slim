@@ -69,6 +69,20 @@ bun conformance/races.ts "$PWD/target/debug/oc-slim serve --own --port {port} --
 Deletes sessions while they work and get messages, and kills the server at random moments. Afterwards nothing may be left
 over or open.
 
+## One thing between two others
+
+```sh
+cargo build --features pauses --target-dir target/pauses
+bun conformance/order.ts "$PWD/target/pauses/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+bun conformance/random.ts --server "env PAUSE_SEED={seed} $PWD/target/pauses/debug/oc-slim serve --own --port {port} --resume" \
+    --prefix OC_SLIM --seeds 1-30
+```
+
+Some mistakes only show if a message or a stop comes in at the worst moment. With the feature `pauses` the server can be held at
+certain places (`pause::at` in the code, made with `fail-parallel`). `order.ts` holds it there, does something, and lets it go on, so the
+worst moment comes every time. With `PAUSE_SEED` the server dawdles now and then by itself, before and after it uses the database. A seed
+repeats where it dawdles, not what else the system does. Releases are built without any of this.
+
 ## Not compared
 
 - The order of the fields in a JSON object.

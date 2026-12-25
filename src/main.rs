@@ -22,6 +22,7 @@ mod media;
 mod model;
 mod page;
 mod paths;
+mod pause;
 mod permission;
 mod project;
 mod run;
@@ -188,9 +189,7 @@ async fn main() -> Result<()> {
 
     tokio::spawn(engine.clone().follow_goals());
     // Nobody else uses the database of opencode now, and opencode itself continues its work at the start too.
-    if options.resume || as_opencode {
-        engine.resume().await.context("cannot continue the last work")?;
-    }
+    engine.begin(options.resume || as_opencode).await.context("cannot continue the last work")?;
 
     println!("server listening on {address}");
     if given.is_none() && !as_opencode {

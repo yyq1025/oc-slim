@@ -39,7 +39,11 @@ async function deleting() {
       check(answers.slice(1).every((a) => a.status === 200 || a.status === 404), `messages: ${answers.map((a) => a.status)}`)
       check((await s.fetch("GET", `/api/session/${id}`)).status === 404, "a deleted session is still there")
     }))
-    await s.until("rest", async () => (await busy(s)).length === 0, 8000)
+    await s.until("rest", async () => (await busy(s)).length === 0, 8000).catch(async (error) => {
+      const left = await busy(s)
+      const seen = left.map((id) => `${id}: ${s.events.filter((e) => e.data?.sessionID === id).slice(-6).map((e) => e.type).join(", ")}; the model was asked ${s.model.asked.filter((a) => a.session === id).map((a) => a.last.slice(0, 60)).join(" | ")}`)
+      throw new Error(`${error.message}: ${seen.join("\n")}`)
+    })
     await sleep(300)
     check(s.processes("sleep 5.0721").length === 0, "commands of deleted sessions still run")
     await s.kill("SIGTERM")

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::to_value;
 
-use super::{Engine, Start, ring};
+use super::{Engine, ring};
 use crate::error::{Error, Result};
 use crate::id;
 use crate::project::{Location, relative};
@@ -21,13 +21,13 @@ impl Engine {
         let log = self.log(session).await?;
         let place = self.place(&log.location, folder).await?;
         let gone = !Path::new(&log.location.directory).is_dir();
-        let idle = !self.active.lock().unwrap().contains_key(session);
+        let idle = !self.turns.is_busy(session);
         let (from, to) = (log.location.directory.clone(), place.location.directory.clone());
         let write = move |write: &mut crate::db::Write| {
             if !idle && !gone {
                 let item = Item { kind: inbox::MOVE.to_owned(), payload: to_value(place)?, delivery };
                 record(write, &log.session, None, Change::Enqueued { id: id::ascending("msg"), item })?;
-                ring(write, &log.session, true)?;
+                ring(write, &log.session)?;
                 return Ok(());
             }
             // Only the last of several moves counts.
@@ -39,7 +39,7 @@ impl Engine {
         };
         self.db.write(write).await?;
         self.search.forget(session);
-        self.poke(session, Start::Fresh);
+        self.wake(session);
 
         for child in self.sessions.children_in(session, &from).await? {
             if let Err(error) = self.relocate_child(&child, &to, delivery).await {

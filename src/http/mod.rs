@@ -82,7 +82,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/project", get(place::projects))
         .route("/api/location", get(place::here))
         .layer(from_fn(etag::unchanged));
-    Router::new()
+    let router = Router::new();
+    #[cfg(feature = "pauses")]
+    let router = router.merge(crate::pause::router());
+    router
         .merge(steady)
         .route("/api/experimental/config", patch(config::update))
         .route("/api/info", get(server::info))

@@ -3,7 +3,7 @@
 The server of opencode 2.6.7, rewritten in Rust with less in it. The interface of opencode works with it as it is.
 
 How we know that it behaves the same: 94 scenarios were recorded with a trimmed copy of the original server, and have to give
-the same replies, events, model input and database rows here. 91 more were recorded with the released opencode 2.6.7, for what the
+the same replies, events, model input and database rows here. 92 more were recorded with the released opencode 2.6.7, for what the
 copy says nothing about: old data, single models, settings, and what goes wrong. See [`conformance/`](conformance).
 
 ## This is an experiment
@@ -100,7 +100,7 @@ and `_FLAGS`, of which only `project_overlay` does something. These are ours:
 cargo build && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
-All 94 scenarios give the same result. So do all 91 comparisons with the released opencode:
+All 94 scenarios give the same result. So do all 92 comparisons with the released opencode:
 
 ```bash
 bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
@@ -110,7 +110,7 @@ bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port}
 its database is `~/.local/share/oc-slim/oc-slim.db` (or `OC_SLIM_DB`), it listens on port 4096, and it prints a random password unless
 `OC_SLIM_SERVER_PASSWORD` is set. The user name is `opencode`.
 
-`conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between.
+`conformance/random.ts` and `conformance/races.ts` click at random and at the same moment, also with crashes in between. `conformance/order.ts` holds the server at the worst moment, to see what happens then.
 
 ## How much code
 
@@ -140,13 +140,14 @@ other libraries that are not counted. Counted for opencode: `core`, `server`, `p
 | `project.rs`, `git.rs` | which project a folder belongs to |
 | `db/`, `event.rs` | the database, and the events that go out once a change is stored |
 | `session/` | sessions and their messages; `change.rs` is the only place that writes them |
-| `run/` | the work on a session: `mod.rs` decides when, `step.rs` asks the model once, `request.rs` says what, `instructions.rs` keeps the system prompt; then one file for each thing that can be done with a session: `send`, `slash` (commands), `rewind`, `turn_diff`, `fork`, `relocate`, `generate`, `title`, `background`, `subagent`, `goal` |
+| `run/` | the work on a session: `turns.rs` decides who works when, `mod.rs` does the work, `step.rs` asks the model once, `request.rs` says what, `instructions.rs` keeps the system prompt; then one file for each thing that can be done with a session: `send`, `slash` (commands), `rewind`, `turn_diff`, `fork`, `relocate`, `generate`, `title`, `background`, `subagent`, `goal` |
 | `run/limits.rs`, `run/sight.rs` | how many pictures and other files a provider takes, and what is left out |
 | `run/guides.rs`, `switches.rs` | instructions from files and web pages; environment variables and flags |
 | `run/compaction.rs`, `run/ahead.rs` | sums up a conversation that gets too long, and does so before it is needed; `estimate.rs` guesses sizes |
 | `attachment.rs`, `media.rs` | files that come along with a message; large pictures are made smaller |
 | `skill/`, `command.rs`, `markdown.rs` | skills and commands from the user's folders |
 | `job.rs`, `lock.rs` | what runs in the background; locks by name |
+| `pause.rs` | places where tests can hold the server; not in releases |
 | `model/` | the model catalog: `catalog.bin` is what models.dev offered when it was packed, `feed.rs` fetches newer ones, `workspace.rs` asks OpenCode what its key opens (such as OpenCode Go), `package.rs` opens a provider with the SDK |
 | `account/` | API keys and logins, and which methods a provider has |
 | `agent/` | agents from the settings and from Markdown files |
@@ -162,7 +163,8 @@ other libraries that are not counted. Counted for opencode: `core`, `server`, `p
 
 At most one task works on a session. It holds a cancellation token, and everything it starts is a future it polls, so
 stopping it drops all of that. The column `doorbell` says that a session has something to do. It is written together with
-the message, so a crash cannot lose it.
+the message, so a crash cannot lose it, and once it is stored somebody looks at the session by itself. Only `run/turns.rs` touches it: the
+execution on duty may take it until it is stopped, and a stop silences it in the same transaction.
 
 A change of a session is one `Change`. `record` numbers it, stores it and announces it in one transaction, so clients
 never hear of something that is not stored.

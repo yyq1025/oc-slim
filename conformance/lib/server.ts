@@ -12,6 +12,12 @@ export type Event = { type: string; data?: any; [key: string]: any }
 export const sleep = (ms: number) => Bun.sleep(ms)
 
 const PASSWORD = "check"
+/** On macOS `/usr/bin/git` first asks Xcode where git is. It remembers the answer in the temporary folder, but every test has its own. */
+const PATH = (() => {
+  if (process.platform !== "darwin") return process.env.PATH
+  const git = Bun.spawnSync(["xcrun", "-f", "git"]).stdout.toString().trim()
+  return git ? `${path.dirname(git)}:${process.env.PATH}` : process.env.PATH
+})()
 let ports = 0
 // Ports are handed out by the system, but two scenarios must not be given the same one before their servers bind it.
 const taken = new Set<number>()
@@ -85,7 +91,7 @@ export class Server {
       cwd: this.project,
       stdio: ["ignore", log, log],
       env: {
-        PATH: process.env.PATH, SHELL: "/bin/sh", TMPDIR: this.tmp(), LANG: "en_US.UTF-8", HOME: this.home, GIT_CONFIG_GLOBAL: "/dev/null", ...dirs,
+        PATH, SHELL: "/bin/sh", TMPDIR: this.tmp(), LANG: "en_US.UTF-8", HOME: this.home, GIT_CONFIG_GLOBAL: "/dev/null", ...dirs,
         [`${prefix}_CONFIG_DIR`]: path.join(this.home, "config"),
         [`${prefix}_DB`]: this.database,
         [`${prefix}_SERVER_PASSWORD`]: PASSWORD,

@@ -5,6 +5,7 @@ use std::fs::{OpenOptions, Permissions};
 use std::ops::Deref;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
@@ -14,6 +15,7 @@ use crate::error::Result;
 use crate::event::{Bus, Durable, Event};
 use crate::id;
 use crate::paths::{Identity, OPENCODE, Paths};
+use crate::pause;
 
 /// Raise this when `schema.sql` changes, and add the step from the old version to `prepare`.
 const VERSION: i64 = 1;
@@ -31,7 +33,11 @@ pub struct Database {
     bus: Bus,
     /// Where opencode keeps the files of messages.
     media: PathBuf,
+    waker: Arc<OnceLock<Waker>>,
 }
+
+/// Hears which sessions have rung once that is stored.
+type Waker = Box<dyn Fn(&str) + Send + Sync>;
 
 impl Database {
     pub async fn open(paths: &Paths, identity: Identity, bus: Bus) -> anyhow::Result<Self> {
@@ -49,7 +55,11 @@ impl Database {
         let folder = media.clone();
         let prepare = move |connection: &mut Connection| prepare(connection, identity, folder);
         connection.call(move |connection| prepare(connection).map_err(crate::error::Error::Internal)).await?;
-        Ok(Self { connection, bus, media })
+        Ok(Self { connection, bus, media, waker: Arc::default() })
+    }
+
+    pub fn on_ring(&self, waker: impl Fn(&str) + Send + Sync + 'static) {
+        assert!(self.waker.set(Box::new(waker)).is_ok(), "somebody listens already");
     }
 
     /// Waits for running changes and leaves a single tidy file behind.
@@ -63,7 +73,10 @@ impl Database {
         &self,
         read: impl FnOnce(&Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        Ok(self.connection.call(move |connection| read(connection)).await?)
+        pause::sway().await;
+        let found = self.connection.call(move |connection| read(connection)).await;
+        pause::sway().await;
+        Ok(found?)
     }
 
     /// Runs `change` in one transaction. Its events go out only once everything is stored, in the order of the changes.
@@ -71,12 +84,12 @@ impl Database {
         &self,
         change: impl FnOnce(&mut Write) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let (bus, media) = (self.bus.clone(), self.media.clone());
+        let (bus, media, waker) = (self.bus.clone(), self.media.clone(), self.waker.clone());
         let run = move |connection: &mut Connection| {
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut write = Write { transaction, events: vec![], forgotten: vec![] };
+            let mut write = Write { transaction, events: vec![], forgotten: vec![], rung: vec![] };
             let result = change(&mut write)?;
-            let Write { transaction, events, forgotten } = write;
+            let Write { transaction, events, forgotten, rung } = write;
             let mut unused = vec![];
             for hash in forgotten {
                 if !transaction.prepare_cached("SELECT 1 FROM blob_v2 WHERE hash = ?1")?.exists([&hash])? {
@@ -86,9 +99,16 @@ impl Database {
             transaction.commit()?;
             unused.iter().for_each(|file| remove_file(file));
             events.into_iter().for_each(|event| bus.publish(event));
+            // Here, because whoever asked for the change may have gone away.
+            if let Some(wake) = waker.get() {
+                rung.iter().for_each(|session| wake(session));
+            }
             Ok(result)
         };
-        Ok(self.connection.call(run).await?)
+        pause::sway().await;
+        let done = self.connection.call(run).await;
+        pause::sway().await;
+        Ok(done?)
     }
 }
 
@@ -108,6 +128,8 @@ pub struct Write<'c> {
     events: Vec<Event>,
     /// Files that may go once everything is stored.
     forgotten: Vec<String>,
+    /// Sessions that have something to do once it is stored.
+    rung: Vec<String>,
 }
 
 impl Deref for Write<'_> {
@@ -158,6 +180,11 @@ impl Write<'_> {
     /// Removes the file of a message from the disk, unless another message has the same.
     pub fn forget(&mut self, hash: String) {
         self.forgotten.push(hash);
+    }
+
+    /// Somebody should look at this session once everything is stored.
+    pub fn rang(&mut self, session: &str) {
+        self.rung.push(session.to_owned());
     }
 
     /// An event without a place in a history.

@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::background::{Note, note};
 use super::generate::Trouble;
 use super::send::Extras;
-use super::{End, Engine, Log, Start, Turn, request, ring, step};
+use super::{End, Engine, Log, Turn, request, ring, step};
 use crate::db::Write;
 use crate::error::{Error, Result};
 use crate::event::Event;
@@ -312,7 +312,6 @@ impl Engine {
                 (Some(goal), Some(message))
             }
         };
-        let wakes = message.is_some();
         let log = log.clone();
         let change = move |write: &mut Write| {
             if let Some((id, item)) = message {
@@ -320,15 +319,11 @@ impl Engine {
                     super::rewind::commit(write, &log)?;
                 }
                 log.record(write, Change::Enqueued { id, item })?;
-                ring(write, &log.session, true)?;
+                ring(write, &log.session)?;
             }
             save(write, &log.session, goal.as_ref())
         };
-        self.db.write(change).await?;
-        if wakes {
-            self.poke(&session, Start::Fresh);
-        }
-        Ok(())
+        self.db.write(change).await
     }
 
     async fn settle_goal(&self, session: &str, goal: Goal, status: Status, reason: String) -> Result<()> {

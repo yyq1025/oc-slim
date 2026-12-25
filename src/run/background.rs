@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::send::known;
-use super::{Engine, Log, Start, ring};
+use super::{Engine, Log, ring};
 use crate::db::Write;
 use crate::error::{Error, Result};
 use crate::id;
@@ -62,7 +62,7 @@ pub(super) fn note(write: &mut Write, session: &str, note: Note, wake: bool) -> 
     let (id, item) = note.item();
     record(write, session, None, Change::Enqueued { id, item })?;
     if wake {
-        ring(write, session, true)?;
+        ring(write, session)?;
     }
     Ok(true)
 }
@@ -119,7 +119,6 @@ impl Engine {
             true => ("cancelled", report(&info, Some(&job.id), "cancelled", "Cancelled", None)),
             false => ("completed", report(&info, Some(&job.id), "completed", &ending.full_text(), Some(&ending))),
         };
-        let session = job.session.clone();
         let tell = move |write: &mut Write| {
             let message = Note {
                 id: Some(job.notice.clone()),
@@ -132,9 +131,7 @@ impl Engine {
             write.announce(if cancelled { event } else { event.at(location) });
             Ok(())
         };
-        self.db.write(tell).await?;
-        self.poke(&session, Start::Fresh);
-        Ok(())
+        self.db.write(tell).await
     }
 
     /// The user does not want to wait for the commands of a session any longer.
@@ -159,7 +156,6 @@ impl Engine {
         let message = Note { metadata: None, ..Note::new(text, Value::Null) };
         let id = log.session.to_string();
         self.db.write(move |write| note(write, &id, message, true)).await?;
-        self.poke(session, Start::Fresh);
         Ok(())
     }
 
@@ -189,7 +185,7 @@ impl Engine {
         if let Work::Subagent { child, .. } = &job.work {
             self.interrupt(child, false).await?;
             // If it never got to work, nobody else would say that it is over.
-            self.poke(child, Start::Fresh);
+            self.wake(child);
         }
         over.cancelled().await;
         Ok(())
@@ -199,9 +195,9 @@ impl Engine {
     pub(super) async fn drop_job(self: &Arc<Self>, id: &str) -> Result<()> {
         let Some(job) = self.jobs.drop(id) else { return Ok(()) };
         if let Work::Subagent { child, .. } = &job.work {
-            self.silence(child);
+            self.turns.hush(child);
             // One that is being deleted was stopped already, and hears of nothing any more.
-            if !self.deleting.lock().unwrap().contains(child) {
+            if !self.turns.is_leaving(child) {
                 self.interrupt(child, false).await?;
             }
         }
@@ -259,7 +255,6 @@ impl Engine {
     /// Puts a note into the conversation. Sending the same ID twice does nothing the second time. While messages are
     /// taken back it only waits: just the user decides what becomes of those.
     pub async fn add_note(self: &Arc<Self>, log: &Log, note: Note, wake: bool) -> Result<Waiting> {
-        let session = log.session.to_string();
         let (id, item) = note.item();
         let log = log.clone();
         let add = move |write: &mut Write| {
@@ -268,15 +263,11 @@ impl Engine {
             }
             record(write, &log.session, None, Change::Enqueued { id: id.clone(), item })?;
             if wake {
-                ring(write, &log.session, true)?;
+                ring(write, &log.session)?;
             }
             inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the note is gone").into())
         };
-        let waiting = self.db.write(add).await?;
-        if wake {
-            self.poke(&session, Start::Fresh);
-        }
-        Ok(waiting)
+        self.db.write(add).await
     }
 
     /// The variables of a session, if a client has set its own.

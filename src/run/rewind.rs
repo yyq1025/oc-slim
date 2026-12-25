@@ -4,12 +4,11 @@
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use tokio_util::sync::CancellationToken;
 
-use super::{Active, Engine, Log, Start};
+use super::{Engine, Log};
 use crate::config::Entry;
 use crate::db::Write;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::git::Repository;
 use crate::project::{Location, Project};
 use crate::session::change::record;
@@ -43,40 +42,7 @@ pub(super) fn is_wanted(entries: &[Entry]) -> bool {
     wanted.unwrap_or(true)
 }
 
-/// Keeps the agent from working on a session while its files change under it.
-struct Pause<'a> {
-    engine: &'a Arc<Engine>,
-    session: &'a str,
-}
-
-impl Drop for Pause<'_> {
-    fn drop(&mut self) {
-        let Some(active) = self.engine.active.lock().unwrap().remove(self.session) else { return };
-        active.finished.cancel();
-        if active.again {
-            self.engine.poke(self.session, Start::Fresh);
-        }
-    }
-}
-
 impl Engine {
-    fn pause<'a>(self: &'a Arc<Self>, session: &'a str) -> Result<Pause<'a>> {
-        let mut active = self.active.lock().unwrap();
-        if active.contains_key(session) {
-            return Err(Error::Busy(session.to_owned()));
-        }
-        let entry = Active {
-            stop: CancellationToken::new(),
-            again: false,
-            silent: false,
-            called_off: false,
-            paused: true,
-            finished: CancellationToken::new(),
-        };
-        active.insert(session.to_owned(), entry);
-        Ok(Pause { engine: self, session })
-    }
-
     /// Where the snapshots of this folder are. Nothing without git, or if the user does not want any.
     pub(super) async fn source(&self, location: &Location) -> Result<Option<Source>> {
         if !is_wanted(&self.config.entries(&location.directory).await?) {
@@ -90,7 +56,7 @@ impl Engine {
     pub async fn stage(self: &Arc<Self>, session: &str, to: String, with_files: bool) -> Result<Revert> {
         let log = self.log(session).await?;
         let _turn = self.rewinding.lock(session.to_owned()).await;
-        let _pause = self.pause(session)?;
+        let _kept = self.keep(session)?;
         let (id, wanted) = (log.session.clone(), to.clone());
         let read = move |db: &rusqlite::Connection| {
             let (boundary, _) = message::one(db, &id, &wanted)?;
@@ -143,7 +109,7 @@ impl Engine {
         let log = self.log(session).await?;
         {
             let _turn = self.rewinding.lock(session.to_owned()).await;
-            let _pause = self.pause(session)?;
+            let _kept = self.keep(session)?;
             let Some(revert) = self.sessions.get(session).await?.revert else { return Ok(()) };
             let files = revert.files.unwrap_or_default();
             if let Some(original) = revert.snapshot.filter(|_| !files.is_empty()) {
@@ -156,11 +122,7 @@ impl Engine {
             log.tell(Change::Cleared {}).await?;
         }
         // Something may have come in while nobody listened.
-        let query = "SELECT 1 FROM session_v2 WHERE id = ?1 AND doorbell = 1";
-        let id = log.session.clone();
-        if self.db.read(move |db| Ok(db.prepare_cached(query)?.exists([&*id])?)).await? {
-            self.poke(session, Start::Fresh);
-        }
+        self.wake(session);
         Ok(())
     }
 
@@ -168,7 +130,7 @@ impl Engine {
     pub async fn commit(self: &Arc<Self>, session: &str) -> Result<()> {
         let log = self.log(session).await?;
         let _turn = self.rewinding.lock(session.to_owned()).await;
-        let _pause = self.pause(session)?;
+        let _kept = self.keep(session)?;
         self.db.write(move |write| commit_at(write, &log.session, None)).await
     }
 }

@@ -1,7 +1,4 @@
 //! The agent at work: takes the messages that wait, asks the model, runs its tools, and goes on until nothing is left.
-//!
-//! At most one execution runs for a session. What has to be done is written to the database first (the doorbell), so
-//! that nothing is forgotten when the server dies in between.
 
 mod ahead;
 mod background;
@@ -24,6 +21,7 @@ mod step;
 mod subagent;
 mod title;
 mod turn_diff;
+mod turns;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -31,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use opencode_ai as ai;
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -50,6 +48,7 @@ use crate::lock::Locks;
 use crate::mcp::{self, Offered, Servers};
 use crate::model::{Catalog, Chosen, Models};
 use crate::paths::Paths;
+use crate::pause;
 use crate::permission::{Permissions, judge, never};
 use crate::project::{Location, Project, Projects};
 use crate::session::change::{Place, Reason, StepEnd, Trigger, record};
@@ -71,6 +70,7 @@ use limits::Limits;
 pub use request::USER_AGENT;
 pub use send::{Extras, MentionedAgent, NamedSkill, Send};
 use step::Outcome;
+use turns::{Duty, Start, Turns, ring, silence};
 
 /// After this many crashes in a row a session is not continued any more. It may well be what crashes the server.
 const MAX_RESUMES: i64 = 10;
@@ -111,7 +111,7 @@ pub struct Engine {
     /// The variables that commands of a session see instead of those of the server.
     environments: Mutex<HashMap<String, Vec<(String, String)>>>,
     client: ai::Client,
-    active: Mutex<HashMap<String, Active>>,
+    turns: Turns,
     /// Sessions whose title is being thought up.
     titles: Mutex<HashSet<String>>,
     ahead: Ahead,
@@ -119,34 +119,8 @@ pub struct Engine {
     goals: Goals,
     /// Sessions whose files are being taken back, or that go on from there.
     rewinding: Locks<String>,
-    /// Sessions that will be gone in a moment.
-    deleting: Mutex<HashSet<String>>,
     shutdown: CancellationToken,
     tasks: TaskTracker,
-}
-
-/// A session that is being worked on.
-struct Active {
-    /// Stops the current execution.
-    stop: CancellationToken,
-    /// Something new came in the meantime, so have another look before going to rest.
-    again: bool,
-    /// The parent of this subagent does not want to hear how it ends.
-    silent: bool,
-    /// The user wants it to stop, which counts even if the server stops right after.
-    called_off: bool,
-    /// Nobody works on it; it is only kept from being worked on.
-    paused: bool,
-    finished: CancellationToken,
-}
-
-/// Where an execution begins.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Start {
-    /// With the messages that wait.
-    Fresh,
-    /// In the middle of the work that was cut off.
-    Continue,
 }
 
 /// Why an execution ends early.
@@ -216,24 +190,6 @@ pub struct Interrupted {
     interrupted: bool,
 }
 
-/// The doorbell of a session says that there is something to do.
-fn ring(write: &Write, session: &str, on: bool) -> Result<bool> {
-    let rang =
-        write.execute("UPDATE session_v2 SET doorbell = ?2 WHERE id = ?1 AND doorbell <> ?2", params![session, on])?;
-    Ok(rang > 0)
-}
-
-fn rings(db: &Connection, session: &str) -> Result<bool> {
-    Ok(db.prepare_cached("SELECT 1 FROM session_v2 WHERE id = ?1 AND doorbell = 1")?.exists([session])?)
-}
-
-/// Takes note of the doorbell. While files are rewound nobody hears it.
-fn answer(write: &Write, session: &str) -> Result<bool> {
-    let heard = write
-        .execute("UPDATE session_v2 SET doorbell = 0 WHERE id = ?1 AND doorbell = 1 AND revert IS NULL", [session])?;
-    Ok(heard > 0)
-}
-
 impl Engine {
     pub fn new(
         db: Database,
@@ -252,7 +208,7 @@ impl Engine {
         let home = paths.home.clone();
         let servers = Servers::new(db.clone(), bus.clone(), config.clone(), forms.clone(), accounts, plain, home);
         let terminals = Terminals::new(&paths, bus.clone());
-        Ok(Arc::new(Self {
+        let engine = Arc::new(Self {
             terminals,
             servers,
             forms,
@@ -263,13 +219,12 @@ impl Engine {
             jobs: Jobs::default(),
             environments: Mutex::default(),
             client: ai::Client::default_http(),
-            active: Mutex::default(),
+            turns: Turns::new(),
             titles: Mutex::default(),
             ahead: Ahead::default(),
             limits: Limits::default(),
             goals: Goals::default(),
             rewinding: Locks::default(),
-            deleting: Mutex::default(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
             pages: guides::Pages::default(),
@@ -282,11 +237,18 @@ impl Engine {
             web,
             projects: sessions.projects.clone(),
             sessions,
-        }))
+        });
+        let waker = Arc::downgrade(&engine);
+        engine.db.on_ring(move |session| {
+            if let Some(engine) = waker.upgrade() {
+                engine.wake(session);
+            }
+        });
+        Ok(engine)
     }
 
     pub async fn log(&self, id: &str) -> Result<Log> {
-        if self.deleting.lock().unwrap().contains(id) {
+        if self.turns.is_leaving(id) {
             return Err(Error::SessionNotFound(id.to_owned()));
         }
         let session = id.to_owned();
@@ -294,109 +256,64 @@ impl Engine {
         Ok(Log { db: self.db.clone(), session: id.into(), location })
     }
 
-    /// Makes sure that somebody looks at the session.
-    fn poke(self: &Arc<Self>, session: &str, start: Start) {
-        let mut active = self.active.lock().unwrap();
-        if let Some(active) = active.get_mut(session) {
-            active.again = true;
-            return;
-        }
-        if self.shutdown.is_cancelled() || self.deleting.lock().unwrap().contains(session) {
-            return;
-        }
-        let stop = self.shutdown.child_token();
-        let entry = Active {
-            stop: stop.clone(),
-            again: false,
-            silent: false,
-            called_off: false,
-            paused: false,
-            finished: CancellationToken::new(),
-        };
-        active.insert(session.to_owned(), entry);
-        self.tasks.spawn(self.clone().work(session.to_owned(), stop, start));
-    }
-
-    async fn work(self: Arc<Self>, session: String, mut stop: CancellationToken, mut start: Start) {
-        loop {
-            if let Err(error) = self.execute(&session, &stop, start).await {
-                // A deleted session has nothing more to tell.
-                if !matches!(error, Error::SessionNotFound(_)) {
-                    tracing::error!(session, "{error:?}");
-                }
-            }
-            let mut active = self.active.lock().unwrap();
-            let Some(entry) = active.get_mut(&session) else { return };
-            if !entry.again || self.shutdown.is_cancelled() {
-                entry.finished.cancel();
-                active.remove(&session);
-                return;
-            }
-            (entry.again, entry.silent, entry.called_off) = (false, false, false);
-            entry.stop = self.shutdown.child_token();
-            (stop, start) = (entry.stop.clone(), Start::Fresh);
-        }
-    }
-
     /// One execution, from the first word to the last.
-    async fn execute(self: &Arc<Self>, session: &str, stop: &CancellationToken, start: Start) -> Result<()> {
+    async fn execute(self: &Arc<Self>, session: &str, duty: &Duty) -> Result<()> {
         let log = self.log(session).await?;
-        let (begin, stopped) = (log.clone(), stop.clone());
+        let (begin, asked) = (log.clone(), duty.clone());
         let begun = self.db.write(move |write| {
-            // What rang after a stop is for the next execution. Old work goes on without it, and so does not take what
-            // has rung in the meantime away from the next. If it was stopped it still has to begin, to be over for good.
-            if start == Start::Fresh && (stopped.is_cancelled() || !answer(write, &begin.session)?) {
+            // Old work goes on without it, and so does not take what has rung in the meantime away from the next
+            // execution. If it was stopped it still has to begin, to be over for good.
+            if asked.start == Start::Fresh && !asked.answer(write, &begin.session)? {
                 return Ok(None);
             }
             begin.record(write, Change::Started {})?;
             Ok(Some(write.last_number(&begin.session)?))
         });
         let Some(begun) = begun.await? else { return self.give_up(&log).await };
-        let reach = if start == Start::Fresh { Reach::All } else { Reach::Tasks };
+        let reach = if duty.start == Start::Fresh { Reach::All } else { Reach::Tasks };
         let head = move |db: &Connection, session: &str| Ok(inbox::next(db, session, reach)?.head().map(str::to_owned));
         let id = log.session.clone();
         let before = self.db.read(move |db| head(db, &id)).await?;
-        let end = match self.drain(&log, stop, start).await {
+        let end = match self.drain(&log, duty).await {
             Ok(()) => Change::Succeeded {},
             Err(End::Failed(error)) => {
+                pause::at("failed", session).await;
                 // What still waits must not be forgotten, unless it is what has just failed.
-                let (id, stop) = (log.session.clone(), stop.clone());
-                let left = self.db.write(move |write| {
+                let (id, stop) = (log.session.clone(), duty.stop.clone());
+                let write = move |write: &mut Write| {
                     if stop.is_cancelled() {
-                        return Ok(false);
+                        return Ok(());
                     }
                     if inbox::next(write, &id, Reach::All)?.head().is_none() {
-                        ring(write, &id, false)?;
-                        return Ok(false);
+                        return silence(write, &id);
                     }
                     let after = head(write, &id)?;
                     if after.is_some() && after != before {
-                        ring(write, &id, true)?;
+                        ring(write, &id)?;
                     }
-                    // It may also have rung all the time, while old work went on.
-                    rings(write, &id)
-                });
-                if left.await? {
-                    self.poke(session, Start::Fresh);
-                }
+                    Ok(())
+                };
+                self.db.write(write).await?;
                 Change::Failed { error }
             }
             Err(End::Interrupted) => {
-                let called_off = self.active.lock().unwrap().get(session).is_some_and(|active| active.called_off);
+                let called_off = self.turns.is_called_off(session);
                 let reason = if self.shutdown.is_cancelled() && !called_off { Reason::Shutdown } else { Reason::User };
                 Change::Interrupted { reason }
             }
         };
-        self.finish(&log, end, begun).await
+        pause::at("end", session).await;
+        self.finish(&log, end, Some(begun)).await
     }
 
     /// Works until no message waits any more.
-    async fn drain(self: &Arc<Self>, log: &Log, stop: &CancellationToken, start: Start) -> Result<(), End> {
+    async fn drain(self: &Arc<Self>, log: &Log, duty: &Duty) -> Result<(), End> {
+        let stop = &duty.stop;
         self.settle(log).await?;
         // The session may move while it works.
         let mut log = log.clone();
         // The number of the next request in this turn; nothing between two turns.
-        let mut step = (start == Start::Continue).then_some(1);
+        let mut step = (duty.start == Start::Continue).then_some(1);
         let mut entering = true;
         // Whether the model has had a part in it.
         let mut worked = false;
@@ -417,10 +334,9 @@ impl Engine {
                     continue;
                 }
                 Next::Nothing if step.is_none() => {
-                    let (session, stopped) = (log.session.clone(), stop.clone());
-                    // After a stop it rings for somebody else.
-                    let quiet = move |write: &mut Write| Ok(stopped.is_cancelled() || ring(write, &session, false)?);
-                    if self.db.write(quiet).await? {
+                    pause::at("quiet", &log.session).await;
+                    let (session, asked) = (log.session.clone(), duty.clone());
+                    if self.db.write(move |write| asked.answer(write, &session)).await? || stop.is_cancelled() {
                         continue;
                     }
                     let session = log.session.clone();
@@ -447,6 +363,7 @@ impl Engine {
                 Ok::<_, End>((turn, parts))
             };
             let (turn, parts) = stop.run_until_cancelled(prepare).await.unwrap_or(Err(End::Interrupted))?;
+            pause::at("deliver", &log.session).await;
             let (promote, stopped) = (log.clone(), stop.clone());
             let deliver = self.db.write(move |write| {
                 // What waits is not lost by a stop.
@@ -544,16 +461,14 @@ impl Engine {
             rewind::commit(write, &log)?;
             let waiting = inbox::list(write, &log.session)?;
             if let Some(waiting) = waiting.into_iter().find(|waiting| waiting.item.kind == inbox::COMPACTION) {
-                ring(write, &log.session, true)?;
+                ring(write, &log.session)?;
                 return Ok(waiting);
             }
             record(write, &log.session, None, Change::Enqueued { id: id.clone(), item })?;
-            ring(write, &log.session, true)?;
+            ring(write, &log.session)?;
             inbox::find(write, &id)?.ok_or_else(|| anyhow::anyhow!("the request is gone").into())
         });
-        let waiting = waiting.await?;
-        self.poke(session, Start::Fresh);
-        Ok(waiting)
+        waiting.await
     }
 
     /// Reads everything a request depends on.
@@ -632,46 +547,12 @@ impl Engine {
         self.db.write(settle).await
     }
 
-    /// Stops the work on a session. With `resume` it goes on at once with the messages that wait.
-    pub async fn interrupt(self: &Arc<Self>, session: &str, resume: bool) -> Result<Interrupted> {
-        let id = self.log(session).await?.session;
-        let more = self
-            .db
-            .write(move |write| {
-                // Plain messages in the queue wait until the user goes on.
-                let more = resume && inbox::next(write, &id, Reach::Tasks)?.head().is_some();
-                ring(write, &id, more)?;
-                Ok(more)
-            })
-            .await?;
-        let interrupted = match self.active.lock().unwrap().get_mut(session) {
-            Some(active) if !active.paused && !active.stop.is_cancelled() => {
-                active.called_off = true;
-                active.stop.cancel();
-                true
-            }
-            _ => false,
-        };
-        if more {
-            self.poke(session, Start::Fresh);
-        }
-        Ok(Interrupted { interrupted })
-    }
-
     /// Deletes a session and those that were started from it. The work on them is stopped first, and new messages are
     /// refused from then on, so that nothing is written about a session that is gone.
     pub async fn delete(self: &Arc<Self>, id: String) -> Result<()> {
         self.sessions.get(&id).await?;
         let family = self.sessions.family(&id).await?;
-        self.deleting.lock().unwrap().extend(family.iter().cloned());
-        for id in &family {
-            if let Some(active) = self.active.lock().unwrap().get(id) {
-                active.stop.cancel();
-            }
-        }
-        for id in &family {
-            let _ = tokio::time::timeout(FAREWELL, self.rest(id)).await;
-        }
+        self.turns.dismiss(&family).await;
         for job in self.jobs.list().iter().filter(|job| family.contains(&job.session)) {
             match job.work {
                 Work::Shell { .. } => {
@@ -685,6 +566,7 @@ impl Engine {
                 }
             }
         }
+        pause::at("delete", &id).await;
         for id in &family {
             self.permissions.reject_all(id);
             self.forms.dismiss_all(id);
@@ -693,7 +575,7 @@ impl Engine {
             self.search.forget(id);
         }
         let deleted = self.sessions.delete(id).await;
-        self.deleting.lock().unwrap().retain(|id| !family.contains(id));
+        self.turns.readmit(&family);
         if deleted.is_ok() {
             for id in &family {
                 self.terminals.remove_all(id).await;
@@ -702,43 +584,8 @@ impl Engine {
         deleted
     }
 
-    /// Whatever comes of the work on this subagent, its parent is not told.
-    fn silence(&self, session: &str) {
-        if let Some(active) = self.active.lock().unwrap().get_mut(session) {
-            active.silent = true;
-        }
-    }
-
-    fn is_silent(&self, session: &str) -> bool {
-        self.active.lock().unwrap().get(session).is_some_and(|active| active.silent)
-    }
-
-    /// The sessions that are being worked on.
-    pub fn active(&self) -> Value {
-        let active = self.active.lock().unwrap();
-        let working = active.iter().filter(|(_, active)| !active.paused);
-        working.map(|(id, _)| (id.clone(), json!({"type": "running"}))).collect()
-    }
-
-    /// Returns when nobody works on the session any more.
-    pub async fn wait(&self, session: &str) -> Result<()> {
-        self.log(session).await?;
-        self.rest(session).await;
-        Ok(())
-    }
-
-    async fn rest(&self, session: &str) {
-        loop {
-            let finished = self.active.lock().unwrap().get(session).map(|active| active.finished.clone());
-            match finished {
-                Some(finished) => finished.cancelled().await,
-                None => return,
-            }
-        }
-    }
-
     /// Continues what the last server left behind.
-    pub async fn resume(self: &Arc<Self>) -> Result<()> {
+    async fn resume(self: &Arc<Self>) -> Result<()> {
         let mut subagents = vec![];
         for left in self.db.read(job::left_behind).await? {
             let Some(job) = left.subagent() else {
@@ -766,17 +613,17 @@ impl Engine {
             // Somebody waits for the result of a subagent, even if it was cut off before its first word.
             let claimed = claimed || subagents.contains(&id);
             if !claimed {
-                self.poke(&id, Start::Fresh);
+                self.wake(&id);
                 continue;
             }
             let log = self.log(&id).await?;
             if attempts >= MAX_RESUMES {
                 self.settle(&log).await?;
                 let bell = id.clone();
-                self.db.write(move |write| ring(write, &bell, false)).await?;
+                self.db.write(move |write| silence(write, &bell)).await?;
                 let error =
                     Problem::aborted("Execution was interrupted repeatedly and will not be resumed automatically.");
-                self.finish(&log, Change::Failed { error }, 0).await?;
+                self.finish(&log, Change::Failed { error }, Some(0)).await?;
                 continue;
             }
             let write = move |write: &mut Write| {
@@ -788,7 +635,7 @@ impl Engine {
                 log.record(write, Change::Synthetic { text, description, metadata: Some(json!({"notice": "restart"})) })
             };
             self.db.write(write).await?;
-            self.poke(&id, Start::Continue);
+            self.start(&id, Start::Continue);
         }
         Ok(())
     }

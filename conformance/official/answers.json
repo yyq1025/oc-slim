@@ -3955,5 +3955,133 @@
    "You said: two",
    0
   ]
- ]
+ ],
+ "a refusal while more waits": {
+  "question, steer": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  },
+  "question, queue": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  },
+  "shell, steer": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  },
+  "shell, queue": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  },
+  "question, queue, after a crash": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     ""
+    ],
+    [
+     "synthetic",
+     null
+    ],
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  },
+  "shell, queue, after a crash": {
+   "waiting": 1,
+   "story": [
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     ""
+    ],
+    [
+     "synthetic",
+     null
+    ],
+    [
+     "user",
+     null
+    ],
+    [
+     "assistant",
+     "tool"
+    ],
+    [
+     "idle",
+     null
+    ]
+   ]
+  }
+ }
 }

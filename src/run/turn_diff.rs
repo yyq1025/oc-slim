@@ -46,7 +46,7 @@ impl Engine {
         context: Option<u32>,
     ) -> Result<Vec<FileDiff>> {
         let log = self.log(session).await?;
-        let is_active = self.active.lock().unwrap().contains_key(session);
+        let is_active = self.turns.is_busy(session);
         let id = log.session.clone();
         let find = move |db: &Connection| range(&id, &lines(db, &id)?, from.as_deref(), to.as_deref());
         let Some(range) = self.db.read(find).await? else { return Ok(vec![]) };

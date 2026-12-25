@@ -27,7 +27,7 @@ const ASK = 'DO question {"questions":[{"question":"Which?","header":"Pick","opt
 
 async function play(seed: number): Promise<string[]> {
   const { next, pick } = random(seed)
-  const server = new Server({ command: o.server!, prefix: o.prefix })
+  const server = new Server({ command: o.server!.replaceAll("{seed}", String(seed)), prefix: o.prefix })
   const t = new Context(server)
   const log: string[] = [], broken: string[] = []
   const say = (line: string) => { log.push(line); if (o.verbose) console.log(`[${seed}] ${line}`) }
@@ -113,20 +113,34 @@ async function play(seed: number): Promise<string[]> {
     }
     // Let everything end: refuse what is asked, stop what never ends.
     say("settle")
-    let calm = 0
-    await server.until("everything to end", async () => {
-      const all = await everyone()
-      let busy = Object.keys(await t.quiet("GET", "/api/session/active")).length
-      await Promise.all(all.map(async (s) => {
-        for (const p of (await server.fetch("GET", `/api/session/${s}/permission`)).body.data ?? []) { busy++; await server.fetch("POST", `/api/session/${s}/permission/${p.id}/reply`, { decision: "reject" }) }
-        for (const f of (await server.fetch("GET", `/api/session/${s}/form`)).body.data ?? []) { busy++; await server.fetch("DELETE", `/api/session/${s}/form/${f.id}`) }
-        for (const j of (await server.fetch("GET", `/api/experimental/job?sessionID=${s}`)).body.data ?? []) { busy++; await server.fetch("POST", `/api/experimental/job/${j.id}/cancel`) }
-      }))
-      for (const a of server.model.asked.filter((a) => !a.done && !a.aborted && a.last.includes("DO slow"))) await server.fetch("POST", `/api/session/${a.session}/interrupt`)
-      calm = busy ? 0 : calm + 1
-      await sleep(60)
-      return calm >= 6
-    }, 40000)
+    const settle = async () => {
+      let calm = 0
+      await server.until("everything to end", async () => {
+        const all = await everyone()
+        let busy = Object.keys(await t.quiet("GET", "/api/session/active")).length
+        await Promise.all(all.map(async (s) => {
+          for (const p of (await server.fetch("GET", `/api/session/${s}/permission`)).body.data ?? []) { busy++; await server.fetch("POST", `/api/session/${s}/permission/${p.id}/reply`, { decision: "reject" }) }
+          for (const f of (await server.fetch("GET", `/api/session/${s}/form`)).body.data ?? []) { busy++; await server.fetch("DELETE", `/api/session/${s}/form/${f.id}`) }
+          for (const j of (await server.fetch("GET", `/api/experimental/job?sessionID=${s}`)).body.data ?? []) { busy++; await server.fetch("POST", `/api/experimental/job/${j.id}/cancel`) }
+        }))
+        for (const a of server.model.asked.filter((a) => !a.done && !a.aborted && a.last.includes("DO slow"))) await server.fetch("POST", `/api/session/${a.session}/interrupt`)
+        calm = busy ? 0 : calm + 1
+        await sleep(60)
+        return calm >= 6
+      }, 40000)
+    }
+    await settle()
+    // 10. Nobody is stuck: nothing rings unheard, and one more message reaches the model in every session and takes along all that waits.
+    const unheard = () => {
+      const db = new Database(server.database, { readonly: true })
+      try { return (db.query("select id from session_v2 where doorbell = 1 and revert is null").all() as { id: string }[]).map((s) => s.id) } finally { db.close() }
+    }
+    for (const id of unheard()) broken.push(`rule 10: the doorbell of ${id} is not heard`)
+    const told = await everyone()
+    for (const s of told) await server.fetch("POST", `/api/session/${s}/prompt`, { text: `the last word to ${s}` })
+    await settle()
+    for (const id of unheard()) broken.push(`rule 10: the doorbell of ${id} is not heard after the last message`)
+    for (const s of told) if (!server.model.asked.some((a) => a.session === s && JSON.stringify(a.body.messages).includes(`the last word to ${s}`))) broken.push(`rule 10: the last message in ${s} never reached the model`)
     await t.quietEvents(300)
     keepEvents()
 
@@ -178,13 +192,14 @@ async function play(seed: number): Promise<string[]> {
       const messages = await t.quiet("GET", `/api/session/${s}/message?order=asc&limit=200`), known = new Map<string, any>(messages.map((m: any) => [m.id, m]))
       for (const e of of("session.text.ended").filter((e) => e.data.sessionID === s)) { const m = known.get(e.data.assistantMessageID); if (m && !JSON.stringify(m.content).includes(JSON.stringify(e.data.text))) broken.push(`rule 9: text of ${e.data.assistantMessageID}`) }
     }
-    const before = new Map<string, Event>(), late = new Set<string>()
+    const before = new Map<string, Event>(), late = new Set<string>(), summed = new Set<string>()
     for (const e of events) if (e.durable) {
       const last = before.get(e.durable.aggregateID)
       // Known in opencode 2.6.7: a rewind that is still running when its session is deleted is recorded afterwards.
       if (last?.type === "session.deleted" && e.type === "session.revert.staged") { late.add(e.durable.aggregateID); continue }
-      // The use of tokens by a compaction takes a number too but is not sent to clients.
-      const skipped = /^session\.compaction\.(ended|failed)$/.test(e.type) ? 2 : 1
+      // The use of tokens by a compaction takes a number too but is not sent to clients. It is written down a little later.
+      if (e.type.startsWith("session.compaction.")) summed.add(e.durable.aggregateID)
+      const skipped = summed.has(e.durable.aggregateID) ? 2 : 1
       if (last && e.durable.seq !== last.durable.seq + skipped && e.durable.seq !== last.durable.seq + 1 && !crashes) broken.push(`rule 9: ${e.type} ${e.durable.seq} of ${e.durable.aggregateID} came after ${last.type} ${last.durable.seq}`)
       before.set(e.durable.aggregateID, e)
     }

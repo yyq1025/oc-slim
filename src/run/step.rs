@@ -424,6 +424,9 @@ async fn attempt(
     }
     answer.abandon(interrupted || stop.is_cancelled()).await?;
 
+    if declined {
+        turn.engine.call_off(&turn.log.session).await?;
+    }
     let interrupted = declined || turn.stop.is_cancelled();
     let reason = answer.finish.as_ref().map(|finish| finish.reason);
     if failure.is_none() && reason == Some(ai::FinishReason::Unknown) {
