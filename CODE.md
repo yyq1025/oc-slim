@@ -1,5 +1,15 @@
 # How oc-slim is built
 
+## How it was made
+
+1. **Cut the original down first**, still in TypeScript: from 214 endpoints to 81. What is not needed does not have to be rewritten.
+2. **Record what it does**: scenarios with their replies, events, model input and database rows, 94 by now.
+3. **Rewrite it in Rust piece by piece**, until every recording gave the same result.
+4. **Compare with the released opencode as well**, because the copy that was cut down could be wrong too: 94 more checks.
+5. **Look for what recordings cannot show**: random clicks, crashes, and stops at the worst moment.
+
+[`conformance/`](conformance) has all of these tests. Most of the code was written by Claude.
+
 ## Code
 
 | Place | What it does |
