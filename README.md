@@ -6,6 +6,17 @@ seventh of the memory.**
 opencode has two parts: the interface you see, and a server that does the work. oc-slim takes the place of the server. You go on
 using opencode as before.
 
+```mermaid
+flowchart LR
+    tui["opencode in the terminal"] --> server
+    run["opencode run"] --> server
+    server["oc-slim<br/>instead of opencode's server"]
+    server --> data[("your sessions<br/>and settings")]
+    server --> model["models"]
+    server --> tools["files, commands,<br/>tool servers"]
+    style server stroke-width:3px
+```
+
 | Memory with five sessions at once | Short tasks | Half a minute later | Long conversations | Half a minute later |
 |---|---|---|---|---|
 | **oc-slim** | **44 MB** | **43 MB** | **76 MB** | **58 MB** |
