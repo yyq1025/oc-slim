@@ -21,7 +21,7 @@ use crate::id;
 use crate::model::failure::{Patience, may_pass, problem};
 use crate::model::{Chosen, Missing};
 use crate::session::change::StepEnd;
-use crate::session::message::{self, Content, Native, Problem};
+use crate::session::message::{self, Content, Message, Native, Problem};
 use crate::session::{Change, Tokens};
 use crate::snapshot::Store;
 use crate::tool::{Call, Definition, Failure, Output};
@@ -84,18 +84,25 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
     let mut message = None;
     let mut may_shrink = 4;
     let mut may_compact = compaction::is_automatic(turn);
+    let mut summed_up = false;
     let (reason, called, visible) = loop {
-        let session = turn.log.session.clone();
-        let reader = model.reader();
-        let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
-        let (system, history) = turn.engine.db.read(read).await?;
+        let (mut system, mut history) = load(turn, &model).await?;
         let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
-        let size = context.estimate();
+        let mut size = context.estimate();
         if context.is_full(size) {
             compaction::run(&context, Cause::Full).await?;
-            turn.engine.remind(turn).await?;
+            summed_up = true;
             message = None;
             continue;
+        }
+        // Only now that there is room, or else what this adds could ask for the next summary, and so on.
+        let reminded = std::mem::take(&mut summed_up) && turn.engine.remind(turn).await?;
+        if reminded {
+            (system, history) = load(turn, &model).await?;
+        }
+        let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
+        if reminded {
+            size = context.estimate();
         }
         turn.engine.ahead.prepare(&context, size);
         let request = request::build(turn, &model, &tools, &system, &history, last);
@@ -121,7 +128,7 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
                 if is_long && std::mem::take(&mut may_compact) {
                     match compaction::run(&context, Cause::Refused(size)).await {
                         Ok(()) => {
-                            turn.engine.remind(turn).await?;
+                            summed_up = true;
                             continue;
                         }
                         Err(End::Interrupted) => return Err(End::Interrupted),
@@ -152,8 +159,12 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
                 tokio::select! {
                     () = sleep(wait) => {}
                     () = turn.stop.cancelled() => {
-                        let error = Some(Problem::aborted("Step interrupted"));
-                        turn.log.tell(Change::StepFailed(Box::new(StepEnd { message: id, error, ..StepEnd::default() }))).await?;
+                        // An answer that broke off is closed already.
+                        if same.is_some() {
+                            let error = Some(Problem::aborted("Step interrupted"));
+                            let end = StepEnd { message: id, error, ..StepEnd::default() };
+                            turn.log.tell(Change::StepFailed(Box::new(end))).await?;
+                        }
                         return Err(End::Interrupted);
                     }
                 }
@@ -184,11 +195,7 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
         ),
         _ => {
             // Now that the session rests, there is time for it.
-            let session = turn.log.session.clone();
-            let reader = model.reader();
-            let read =
-                move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
-            let (system, history) = turn.engine.db.read(read).await?;
+            let (system, history) = load(turn, &model).await?;
             let context = Context { turn, model: &model, tools: &tools, system: &system, history: &history };
             turn.engine.ahead.prepare(&context, context.estimate());
             return Ok(Outcome::Done);
@@ -203,6 +210,13 @@ pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcom
     }
     turn.log.tell(Change::Synthetic { text: text.to_owned(), description: None, metadata: None }).await?;
     Ok(Outcome::GoOn)
+}
+
+/// The system prompt and the conversation as the model gets them.
+async fn load(turn: &Turn, model: &Chosen) -> Result<(String, Vec<(String, Message)>)> {
+    let (session, reader) = (turn.log.session.clone(), model.reader());
+    let read = move |db: &_| Ok((instructions::system(db, &session)?, message::history(db, &session, &reader)?));
+    turn.engine.db.read(read).await
 }
 
 async fn latest(turn: &Turn) -> Result<String> {
@@ -435,7 +449,7 @@ async fn attempt(
     turn.log.tell(change).await?;
     match (error, failure) {
         _ if interrupted => Err(End::Interrupted),
-        (_, Some(error)) if may_pass(&error, true) => Ok(Try::Again { error, message: None }),
+        (_, Some(error)) if may_pass(&error, answer.first_token) => Ok(Try::Again { error, message: None }),
         (Some(error), _) => Err(End::Failed(error)),
         (None, _) => Ok(Try::Answered {
             reason: reason.unwrap_or(ai::FinishReason::Stop),

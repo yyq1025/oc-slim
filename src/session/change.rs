@@ -507,6 +507,11 @@ pub fn record(write: &mut Write, id: &str, location: Option<Location>, change: C
             if let Some(waiting) = inbox::find(write, &item_id)? {
                 inbox::remove(write, &item_id)?;
                 if waiting.item.is_message() {
+                    // The files came with the waiting message, and are kept for as long as the message is there.
+                    for table in ["blob_ref_v2", "blob_ref"] {
+                        let place = format!("UPDATE {table} SET seq = ?3 WHERE session_id = ?1 AND message_id = ?2");
+                        write.execute(&place, params![id, item_id, seq])?;
+                    }
                     transcript::Line { id: item_id, ..line }.add(write, &waiting.item.kind, waiting.item.payload)?;
                 }
             }

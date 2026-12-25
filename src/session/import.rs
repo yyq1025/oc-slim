@@ -86,6 +86,9 @@ impl Line {
         if matches!(known, Message::Other) && !["agent-switched", "idle"].contains(&&*kind) {
             return Err(refuse(&format!("unknown type {kind:?}")));
         }
+        if let Some(name) = missing(&kind, &message) {
+            return Err(refuse(&format!("{kind} without {name}")));
+        }
         let created = message["time"]["created"].as_i64().ok_or_else(|| refuse("missing time"))?;
         let fields = message.as_object_mut().ok_or_else(|| refuse("not an object"))?;
         fields.shift_remove("type");
@@ -96,12 +99,37 @@ impl Line {
     }
 }
 
+/// What every message of this kind has, but this one lacks. Reading a stored message is less strict.
+fn missing(kind: &str, message: &Value) -> Option<&'static str> {
+    let text = |name| message[name].is_string();
+    let one_of = |name, values: &[&str]| message[name].as_str().is_some_and(|value| values.contains(&value));
+    let known = match kind {
+        "user" => [("text", text("text"))].to_vec(),
+        "agent-switched" => [("agent", text("agent"))].to_vec(),
+        "idle" => [("outcome", one_of("outcome", &["succeeded", "failed", "interrupted"]))].to_vec(),
+        "assistant" => [("content", message["content"].is_array())].to_vec(),
+        "compaction" => {
+            let result = if message["status"] == "failed" { "error" } else { "summary" };
+            vec![
+                ("status", one_of("status", &["running", "completed", "failed"])),
+                ("reason", one_of("reason", &["auto", "manual"])),
+                (result, message.get(result).is_some_and(|value| !value.is_null())),
+            ]
+        }
+        _ => vec![],
+    };
+    known.into_iter().find_map(|(name, is_there)| (!is_there).then_some(name))
+}
+
 impl Sessions {
     /// Makes a session with the ID and the messages of `import`, in its folder or in `here`.
     pub async fn import(&self, import: Import, here: Location) -> Result<Session> {
-        let Import { info, mut messages, location } = import;
-        messages.retain(is_settled);
-        let lines = messages.into_iter().map(Line::read).collect::<Result<Vec<_>>>()?;
+        let Import { info, messages, location } = import;
+        let read = |message: Value| {
+            let settled = is_settled(&message);
+            Line::read(message).map(|line| settled.then_some(line))
+        };
+        let lines = messages.into_iter().filter_map(|message| read(message).transpose()).collect::<Result<Vec<_>>>()?;
         let location = location.map_or(here, |location| Location::new(location.directory));
         let project = self.projects.resolve(&location.directory).await?;
         let created = Created {

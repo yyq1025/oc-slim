@@ -2747,5 +2747,815 @@
    "string",
    "number"
   ]
+ },
+ "patterns of a case in zsh": {
+  "case x in a(.)) echo ok ;; esac": "error: Portable shell scanner cannot analyze command: dynamic-execution. A shell deny rule is con",
+  "case x in a(N)) echo ok ;; esac": "error: Portable shell scanner cannot analyze command: dynamic-execution. A shell deny rule is con",
+  "case x in (a|b)) echo ok ;; esac": "error: Portable shell scanner cannot analyze command: compound-command. A shell deny rule is conf",
+  "case x in (a) echo ok ;; esac": "completed",
+  "echo *(N)": "completed"
+ },
+ "too long, told after the answer began": {
+  "asked": 4,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: one"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: two"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "compaction",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: </conversation-checkpoint>"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "too many pictures, told after the answer began": {
+  "asked": 5,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: "
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: "
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: "
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: "
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "too long, told by Claude after the answer began": {
+  "asked": [
+   "turn",
+   "turn",
+   "turn",
+   "summary",
+   "summary"
+  ],
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "words 1"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "words 2"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "compaction",
+    null,
+    "compaction.failed",
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-request",
+    null,
+    "closed",
+    ""
+   ],
+   [
+    "idle",
+    null,
+    "provider.invalid-request",
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "too long, told by GPT after the answer began": {
+  "asked": [
+   "turn",
+   "turn",
+   "turn",
+   "summary",
+   "summary"
+  ],
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "words 1"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "words 2"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "compaction",
+    null,
+    "compaction.failed",
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-request",
+    null,
+    "closed",
+    ""
+   ],
+   [
+    "idle",
+    null,
+    "provider.invalid-request",
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "an unknown end without a word": {
+  "asked": 2,
+  "busy": true,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    null,
+    null,
+    "retry",
+    "open",
+    ""
+   ]
+  ]
+ },
+ "cut off without a word": {
+  "asked": 3,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: x"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "a new answer after one that was cut off": {
+  "waiting": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-output",
+    "retry",
+    "closed",
+    "half"
+   ]
+  ],
+  "after": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-output",
+    null,
+    "closed",
+    "half"
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: x"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "stopped by the user before a new answer": {
+  "failed": [
+   1,
+   1
+  ],
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-output",
+    null,
+    "closed",
+    "half"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "the server stops before a new answer": [
+  [
+   "user",
+   null,
+   null,
+   null,
+   "open",
+   null
+  ],
+  [
+   "assistant",
+   "error",
+   "provider.invalid-output",
+   null,
+   "closed",
+   "half"
+  ],
+  [
+   "synthetic",
+   null,
+   null,
+   null,
+   "open",
+   null
+  ],
+  [
+   "assistant",
+   "stop",
+   null,
+   null,
+   "closed",
+   "You said: The server restarted while you were working. Continue from where you left off wi"
+  ],
+  [
+   "idle",
+   null,
+   null,
+   null,
+   "open",
+   null
+  ]
+ ],
+ "a goal in a window that is too small": {
+  "before": 1,
+  "summaries": 2,
+  "busy": false,
+  "types": [
+   "user",
+   "compaction",
+   "assistant",
+   "idle",
+   "synthetic",
+   "compaction",
+   "synthetic",
+   "assistant",
+   "idle"
+  ]
+ },
+ "stopped while a tool server starts": {
+  "asked": 0,
+  "waiting": 1,
+  "story": [
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "a message that waits while old work fails": {
+  "asked": 3,
+  "waiting": 0,
+  "busy": false,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "synthetic",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-request",
+    null,
+    "closed",
+    ""
+   ],
+   [
+    "idle",
+    null,
+    "provider.invalid-request",
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: second"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "a message that waited before old work fails": {
+  "asked": 3,
+  "waiting": 0,
+  "busy": false,
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "synthetic",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "error",
+    "provider.invalid-request",
+    null,
+    "closed",
+    ""
+   ],
+   [
+    "idle",
+    null,
+    "provider.invalid-request",
+    null,
+    "open",
+    null
+   ],
+   [
+    "user",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ],
+   [
+    "assistant",
+    "stop",
+    null,
+    null,
+    "closed",
+    "You said: second"
+   ],
+   [
+    "idle",
+    null,
+    null,
+    null,
+    "open",
+    null
+   ]
+  ]
+ },
+ "import what does not fit": {
+  "as it was": [
+   200,
+   200,
+   1
+  ],
+  "user without text": 400,
+  "user with a number": 400,
+  "user without time": 400,
+  "user with odd files": 400,
+  "user with odd metadata": 400,
+  "user with more": [
+   200,
+   200,
+   1
+  ],
+  "idle without outcome": 400,
+  "idle with an odd outcome": 400,
+  "answer without content": 400,
+  "answer without agent": 400,
+  "open answer without agent": 400,
+  "open answer": [
+   200,
+   200,
+   0
+  ],
+  "answer with odd content": 400,
+  "answer with an odd tool": 400,
+  "answer without model": 400,
+  "agent switched": [
+   200,
+   200,
+   1
+  ],
+  "agent switched to nobody": 400,
+  "model switched": [
+   200,
+   200,
+   1
+  ],
+  "model switched to nothing": 400,
+  "synthetic": [
+   200,
+   200,
+   1
+  ],
+  "synthetic without text": 400,
+  "system without text": 400,
+  "skill without name": 400,
+  "shell without command": 400,
+  "summary without status": 400,
+  "failed summary": [
+   200,
+   200,
+   1
+  ],
+  "running summary without reason": 400,
+  "an odd ID": 400,
+  "text": 400
+ },
+ "instructions from a page that is gone": false,
+ "a file of a message that waited": {
+  "left": 0,
+  "messages": [
+   "user",
+   "assistant",
+   "idle",
+   "user",
+   "assistant",
+   "user",
+   "assistant",
+   "idle"
+  ],
+  "refs": [
+   {
+    "own": 1,
+    "same": 1
+   }
+  ],
+  "blobs": 1
+ },
+ "a copy with parts that look alike": {
+  "status": 200,
+  "texts": [
+   "You said: three",
+   "You said: two",
+   "low 0",
+   "low 1",
+   "low 10",
+   "low 2",
+   "low 3",
+   "low 4",
+   "low 5",
+   "low 6",
+   "low 7",
+   "low 8",
+   "low 9",
+   "see \"media:x\""
+  ]
  }
 }

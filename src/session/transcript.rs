@@ -73,10 +73,10 @@ impl Line<'_> {
             return message::update_assistant(db, &id, &again, self.now);
         }
         if let Some((last, mut answer)) = message::latest_assistant(db, self.session)?
-            && answer.time.completed.is_none()
+            && (answer.time.completed.is_none() || answer.retry.is_some())
         {
             answer.retry = None;
-            answer.time.completed = Some(self.now);
+            answer.time.completed.get_or_insert(self.now);
             message::update_assistant(db, &last, &answer, self.now)?;
         }
         let answer = Assistant {

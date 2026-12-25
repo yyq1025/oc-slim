@@ -189,7 +189,13 @@ impl Scanner {
         span: &Span,
         text: &mut Text,
     ) -> Found<usize> {
-        let end = self.span(input, start, depth, commands, span, false, Some(text))?;
+        if self.subscripts >= MAX_DEPTH {
+            return Err(Opaque::Structure);
+        }
+        self.subscripts += 1;
+        let end = self.span(input, start, depth, commands, span, false, Some(text));
+        self.subscripts -= 1;
+        let end = end?;
         self.sink_bracket = true;
         match self.evaluates(text, Evaluation::Arithmetic) {
             true => Err(Opaque::Dynamic),

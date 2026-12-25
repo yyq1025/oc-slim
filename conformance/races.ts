@@ -32,7 +32,7 @@ async function deleting() {
     await s.start()
     await Promise.all(Array.from({ length: 40 }, async (_, i) => {
       const id = await create(s)
-      await say(s, id, ["DO slow", 'DO shell {"command":"sleep 5"}', "hello", 'DO read {"path":"a.txt"}', SCRIPT][i % 5]!)
+      await say(s, id, ["DO slow", 'DO shell {"command":"sleep 5.0721"}', "hello", 'DO read {"path":"a.txt"}', SCRIPT][i % 5]!)
       await sleep(random(150))
       const answers = await Promise.all([s.fetch("DELETE", `/api/session/${id}`), ...[0, 1, 2].map(async () => { await sleep(random(20)); return say(s, id, "one more") })])
       check(answers[0]!.status === 204, `delete: ${answers[0]!.status}`)
@@ -41,7 +41,7 @@ async function deleting() {
     }))
     await s.until("rest", async () => (await busy(s)).length === 0, 8000)
     await sleep(300)
-    check(s.processes("sleep 5").length === 0, "commands of deleted sessions still run")
+    check(s.processes("sleep 5.0721").length === 0, "commands of deleted sessions still run")
     await s.kill("SIGTERM")
     orphans(s)
     const complaints = s.log().split("\n").filter((l) => /ERROR|panicked/.test(l))

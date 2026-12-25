@@ -53,8 +53,8 @@ bun conformance/official.ts --record
 ## Random order
 
 ```sh
-bun conformance/random.ts --server "…" --seeds 1-30
-bun conformance/random.ts --server "…" --seeds 101-115 --crash
+bun conformance/random.ts --server "…" --prefix OC_SLIM --seeds 1-30
+bun conformance/random.ts --server "…" --prefix OC_SLIM --seeds 101-115 --crash
 ```
 
 Clicks at random in several sessions, sometimes at the same moment and sometimes with a crash in between, and then checks

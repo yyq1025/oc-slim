@@ -221,6 +221,10 @@ fn ring(write: &Write, session: &str, on: bool) -> Result<bool> {
     Ok(rang > 0)
 }
 
+fn rings(db: &Connection, session: &str) -> Result<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM session_v2 WHERE id = ?1 AND doorbell = 1")?.exists([session])?)
+}
+
 /// Takes note of the doorbell. While files are rewound nobody hears it.
 fn answer(write: &Write, session: &str) -> Result<bool> {
     let heard = write
@@ -336,7 +340,8 @@ impl Engine {
         let log = self.log(session).await?;
         let begin = log.clone();
         let begun = self.db.write(move |write| {
-            if !answer(write, &begin.session)? && start == Start::Fresh {
+            // Old work goes on without it, and so does not take what has rung in the meantime away from the next.
+            if start == Start::Fresh && !answer(write, &begin.session)? {
                 return Ok(None);
             }
             begin.record(write, Change::Started {})?;
@@ -353,15 +358,19 @@ impl Engine {
                 // What still waits must not be forgotten, unless it is what has just failed.
                 let (id, stop) = (log.session.clone(), stop.clone());
                 let left = self.db.write(move |write| {
-                    let after = head(write, &id)?;
-                    if after.is_none() {
-                        ring(write, &id, false)?;
+                    if stop.is_cancelled() {
+                        return Ok(false);
                     }
-                    let left = !stop.is_cancelled() && after.is_some() && after != before;
-                    if left {
+                    if inbox::next(write, &id, Reach::All)?.head().is_none() {
+                        ring(write, &id, false)?;
+                        return Ok(false);
+                    }
+                    let after = head(write, &id)?;
+                    if after.is_some() && after != before {
                         ring(write, &id, true)?;
                     }
-                    Ok(left)
+                    // It may also have rung all the time, while old work went on.
+                    rings(write, &id)
                 });
                 if left.await? {
                     self.poke(session, Start::Fresh);
@@ -388,6 +397,9 @@ impl Engine {
         let mut worked = false;
         let mut nudges = step::Nudges::default();
         loop {
+            if stop.is_cancelled() {
+                return Err(End::Interrupted);
+            }
             let reach = match step {
                 None => Reach::All,
                 Some(_) if entering => Reach::Tasks,
@@ -420,11 +432,20 @@ impl Engine {
                 }
                 _ => {}
             }
-            let turn = self.turn(&log, stop).await?;
-            self.remind(&turn).await?;
-            let parts = instructions::read(&turn).await?;
-            let promote = log.clone();
+            // Tool servers and pages can take their time.
+            let prepare = async {
+                let turn = self.turn(&log, stop).await?;
+                self.remind(&turn).await?;
+                let parts = instructions::read(&turn).await?;
+                Ok::<_, End>((turn, parts))
+            };
+            let (turn, parts) = stop.run_until_cancelled(prepare).await.unwrap_or(Err(End::Interrupted))?;
+            let (promote, stopped) = (log.clone(), stop.clone());
             let deliver = self.db.write(move |write| {
+                // What waits is not lost by a stop.
+                if stopped.is_cancelled() {
+                    return Ok(false);
+                }
                 instructions::update(write, &promote, &parts)?;
                 let Next::Messages(waiting) = inbox::next(write, &promote.session, reach)? else { return Ok(false) };
                 waiting
@@ -437,7 +458,7 @@ impl Engine {
                 nudges = step::Nudges::default();
                 self.name(&turn);
             }
-            let Some(number) = step else { continue };
+            let Some(number) = step.filter(|_| !stop.is_cancelled()) else { continue };
             entering = false;
             step = match step::run(&turn, number, &mut nudges).await? {
                 Outcome::GoOn => Some(number + 1),

@@ -90,6 +90,8 @@ struct Scanner {
     sink_bracket: bool,
     sink_variable: bool,
     sink_eval: bool,
+    /// How many subscripts are open: they can be nested without any commands in between.
+    subscripts: usize,
 }
 
 /// A word, the literal text in it, and the literal text of its command substitutions, which stands for their output.
@@ -264,6 +266,7 @@ impl Scanner {
             sink_bracket: false,
             sink_variable: false,
             sink_eval: false,
+            subscripts: 0,
         }
     }
 
@@ -416,7 +419,7 @@ impl Scanner {
                     }
                     return self.close(state, index);
                 }
-                '(' if self.dialect == Dialect::Zsh && state.in_word => {
+                '(' if self.dialect == Dialect::Zsh && state.in_word && !in_pattern => {
                     let Some(qualifier) = ZSH_QUALIFIER.captures(&input[index..]) else { return Err(Opaque::Dynamic) };
                     let end = index + qualifier[1].len();
                     state.take(index, end, true);

@@ -110,18 +110,17 @@ fn copy_messages(db: &Connection, line: &transcript::Line, parent: &str, last: i
 /// Files outside of the messages belong to the session that they came with, and go away together with it. So a copy gets
 /// its own.
 fn keep_files(db: &Connection, session: &str) -> Result<()> {
-    for (table, key) in [("session_message", "id"), ("session_part", "message_id || ordinal")] {
-        let query = format!("SELECT {key}, data FROM {table} WHERE session_id = ?1 AND instr(data, '\"media:') > 0");
+    for table in ["session_message", "session_part"] {
+        let query = format!("SELECT rowid, data FROM {table} WHERE session_id = ?1 AND instr(data, '\"media:') > 0");
         let mut statement = db.prepare(&query)?;
-        let rows: Vec<(String, serde_json::Value)> =
+        let rows: Vec<(i64, serde_json::Value)> =
             statement.query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
         for (id, data) in rows {
             // A part looks like an answer that consists only of it.
             let mut whole = if table == "session_part" { serde_json::json!({"content": [data]}) } else { data };
             stored::restore(db, &mut whole)?;
             let data = if table == "session_part" { whole["content"][0].take() } else { whole };
-            let change = format!("UPDATE {table} SET data = ?3 WHERE session_id = ?1 AND {key} = ?2");
-            db.execute(&change, params![session, id, data])?;
+            db.execute(&format!("UPDATE {table} SET data = ?2 WHERE rowid = ?1"), params![id, data])?;
         }
     }
     Ok(())

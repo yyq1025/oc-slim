@@ -91,7 +91,10 @@ impl Engine {
                     _ => refused.into(),
                 });
             };
-            sleep(wait).await;
+            tokio::select! {
+                () = sleep(wait) => {}
+                () = self.shutdown.cancelled() => return Err(failed(End::Interrupted).into()),
+            }
         };
         let (tokens, cost) = model.bill(response.usage.as_ref());
         log.tell(Change::UsageRecorded { source: "generate", cost, tokens: tokens.clone() }).await?;

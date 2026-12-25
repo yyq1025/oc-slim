@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use serde_with::skip_serializing_none;
+use tokio::sync::mpsc::Receiver;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -257,6 +258,7 @@ impl Engine {
         let refuse = |message: String| Err(Error::Refused(message));
         let session = log.session.to_string();
         let text = unquote(text.trim()).to_owned();
+        let _turn = self.rewinding.lock(session.clone()).await;
         let goal = self.goal(session.clone()).await?;
         if text.is_empty() {
             return refuse(goal.map_or(USAGE.to_owned(), |goal| format!("{}\n{USAGE}", goal.describe())));
@@ -311,7 +313,6 @@ impl Engine {
             }
         };
         let wakes = message.is_some();
-        let _turn = self.rewinding.lock(session.clone()).await;
         let log = log.clone();
         let change = move |write: &mut Write| {
             if let Some((id, item)) = message {
@@ -462,12 +463,12 @@ impl Engine {
         Ok(None)
     }
 
-    /// After a summary the model may not know the goal any more.
-    pub(super) async fn remind(&self, turn: &Turn) -> Result<()> {
+    /// After a summary the model may not know the goal any more. Returns whether it had to be told.
+    pub(super) async fn remind(&self, turn: &Turn) -> Result<bool> {
         let session = turn.log.session.to_string();
         let active = |goal: &Goal| goal.status == Status::Active && goal.boot == self.goals.boot;
-        let Some(goal) = self.goal(session.clone()).await?.filter(active) else { return Ok(()) };
-        let Ok(model) = step::model(turn) else { return Ok(()) };
+        let Some(goal) = self.goal(session.clone()).await?.filter(active) else { return Ok(false) };
+        let Ok(model) = step::model(turn) else { return Ok(false) };
         let reader = model.reader();
         let known = goal.clone();
         let look = move |db: &Connection| {
@@ -483,18 +484,24 @@ impl Engine {
             let history = message::history(db, &session, &reader)?;
             Ok(history.first().is_some_and(|(id, _)| *id == summary).then_some(history))
         };
-        let Some(history) = self.db.read(look).await? else { return Ok(()) };
+        let Some(history) = self.db.read(look).await? else { return Ok(false) };
         if knows(&history, &model, &goal) {
-            return Ok(());
+            return Ok(false);
         }
         let text = render(include_str!("reminder.txt"), &[("objective", escape(&goal.objective))]);
         let mut metadata = goal.metadata();
         metadata["reminder"] = true.into();
-        turn.log.tell(Change::Synthetic { text, description: None, metadata: Some(metadata) }).await
+        turn.log.tell(Change::Synthetic { text, description: None, metadata: Some(metadata) }).await?;
+        Ok(true)
     }
 
-    /// Keeps the goals up to date with what happens to their sessions.
-    pub async fn follow_goals(self: Arc<Self>) {
+    /// Keeps the goals up to date with what happens to their sessions, beginning right now.
+    pub fn follow_goals(self: Arc<Self>) -> impl Future<Output = ()> {
+        let events = self.goal_events();
+        self.keep_goals(events)
+    }
+
+    fn goal_events(&self) -> Receiver<Event> {
         let types = [
             "session.execution.started",
             "session.execution.succeeded",
@@ -506,7 +513,10 @@ impl Engine {
             "session.revert.committed",
             "session.deleted",
         ];
-        let mut events = self.bus.follow(types.map(str::to_owned).to_vec());
+        self.bus.follow(types.map(str::to_owned).to_vec())
+    }
+
+    async fn keep_goals(self: Arc<Self>, mut events: Receiver<Event>) {
         if let Err(error) = self.pause_old_goals().await {
             tracing::warn!("cannot pause the goals of the last server: {error:#}");
         }
@@ -517,7 +527,7 @@ impl Engine {
             };
             let Some(event) = event else {
                 // Too much happened at once.
-                events = self.bus.follow(types.map(str::to_owned).to_vec());
+                events = self.goal_events();
                 continue;
             };
             let session = event.data["sessionID"].as_str().unwrap_or_default().to_owned();

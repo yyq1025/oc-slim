@@ -102,8 +102,8 @@ fn files(turn: &Turn, pages: &HashMap<String, Guide>) -> Vec<Guide> {
         }
     }
     for name in named(turn) {
-        if let Some(page) = pages.get(name) {
-            guides.push(page.clone());
+        if is_page(name) {
+            guides.extend(pages.get(name).cloned());
             continue;
         }
         let path = name.strip_prefix("~/").map_or_else(|| PathBuf::from(name), |rest| paths.home.join(rest));

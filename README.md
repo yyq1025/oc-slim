@@ -3,7 +3,7 @@
 The server of opencode 2.6.7, rewritten in Rust with less in it. The interface of opencode works with it as it is.
 
 How we know that it behaves the same: 94 scenarios were recorded with a trimmed copy of the original server, and have to give
-the same replies, events, model input and database rows here. 63 more were recorded with the released opencode 2.6.7, for what the
+the same replies, events, model input and database rows here. 81 more were recorded with the released opencode 2.6.7, for what the
 copy says nothing about: old data, single models, settings, and what goes wrong. See [`conformance/`](conformance).
 
 ## This is an experiment
@@ -100,7 +100,7 @@ and `_FLAGS`, of which only `project_overlay` does something. These are ours:
 cargo build && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
-All 94 scenarios give the same result. So do all 63 comparisons with the released opencode:
+All 94 scenarios give the same result. So do all 81 comparisons with the released opencode:
 
 ```bash
 bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM

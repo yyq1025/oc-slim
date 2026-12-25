@@ -343,4 +343,59 @@ mod tests {
         assert_eq!(read("ls &&"), Opaque::Structure);
         assert_eq!(read("alias a='rm x'"), Opaque::Dynamic);
     }
+
+    /// A command can be as deep as the model likes, but the stack of a thread is not.
+    #[test]
+    fn nothing_is_too_deep() {
+        let pieces = [
+            "$a[",
+            "\"$a[",
+            "${a[",
+            "${a:-",
+            "\"${a:-",
+            "$(",
+            "\"$(",
+            "`",
+            "(",
+            "((",
+            "$((",
+            "$[",
+            "a[",
+            "a=(",
+            "{ ",
+            "<(",
+            "[[ (",
+            "if ",
+            "while ",
+            "case x in (a) ",
+            "! ",
+            "f() { ",
+            "$((a[",
+            "$(( \"",
+            "$(( ' \"",
+            "$(( \" '",
+            "((\"$((",
+            "${(e)a[",
+            "\"${a[\"",
+            "a[$b[",
+            "${a/",
+            "<<$(",
+            "eval $(",
+            "time ",
+            "$'",
+            "$\"",
+        ];
+        let scan_all = move || {
+            for piece in pieces {
+                let deep = piece.repeat((16 << 10) / piece.len());
+                for start in ["", "echo ", "echo \""] {
+                    let script = format!("{start}{deep}");
+                    for dialect in [Dialect::Posix, Dialect::Bash, Dialect::Zsh] {
+                        let _ = scan::scan(&script, dialect);
+                    }
+                }
+            }
+        };
+        std::thread::Builder::new().stack_size(2 << 20).spawn(scan_all).unwrap().join().unwrap();
+    }
 }
