@@ -17,17 +17,17 @@ flowchart LR
     style server stroke-width:3px
 ```
 
-| Memory with five sessions at once | Short tasks | Half a minute later | Long conversations | Half a minute later |
-|---|---|---|---|---|
-| **oc-slim** | **44 MB** | **43 MB** | **76 MB** | **58 MB** |
-| opencode 2.6.7 | 352 MB | 296 MB | 474 MB | 330 MB |
-| [jcode](https://github.com/1jehuang/jcode) 1.11.7 | 74 MB | 50 MB | 73 MB | 70 MB |
-| [Crush](https://github.com/charmbracelet/crush) 1.2.1 | 92 MB | 92 MB | 108 MB | 92 MB |
-| [pi](https://github.com/earendil-works/pi) 1.11.0, a process for each session | 299 MB | 288 MB | 376 MB | 363 MB |
+| | oc-slim | opencode 2.6.7 | [jcode](https://github.com/1jehuang/jcode) 1.11.7 | [Crush](https://github.com/charmbracelet/crush) 1.2.1 | [pi](https://github.com/earendil-works/pi) 1.11.0 |
+|---|---|---|---|---|---|
+| 1 session, short tasks | **39 MB** | 294 MB | 68 MB | 91 MB | 91 MB |
+| 5 sessions, short tasks | **44 MB** | 352 MB | 74 MB | 92 MB | 298 MB |
+| the same, 30 seconds later | **43 MB** | 296 MB | 50 MB | 92 MB | 288 MB |
+| 10 sessions, short tasks | **49 MB** | 406 MB | 78 MB | 94 MB | 556 MB |
+| 5 sessions, long conversations | 76 MB | 474 MB | **73 MB** | 108 MB | 376 MB |
+| the same, 30 seconds later | **58 MB** | 330 MB | 70 MB | 92 MB | 363 MB |
+| Start | **0.05 s** | 0.91 s | 0.08 s | 0.08 s | 0.66 s |
 
-It starts in 0.05 seconds, and opencode's server in 0.7 to 1.
-
-Servers without an interface, Linux x64 with 2 cores, medians. A script played the model, so that all had the same to do: five turns,
+Memory of the servers, without an interface, on Linux x64 with 2 cores (medians). pi has no server, so each session is a process. A script played the model, so that all had the same to do: five turns,
 or thirty with files to read. With a real model (DeepSeek V4.1 Flash, one run each) it was 43 MB, and 322 MB for opencode. Part of the
 difference is that [oc-slim does less](#different-from-opencode-on-purpose). Try it yourself: [`conformance/memory.py`](conformance).
 

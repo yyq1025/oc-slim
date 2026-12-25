@@ -114,8 +114,7 @@ These need opencode 2.6.7, and work in folders of their own.
 
 `memory.py` compares with other agents, on Linux only: several sessions at once do the same work with a scripted model, and
 it adds up the memory of the server and everything it has started. `--long` has thirty turns for each session.
-The numbers in the README are from December 2026, five runs each (three with `--long`), on 2 cores of an x64 server. After short
-tasks, one session took 39 MB in oc-slim and 294 MB in opencode, and ten took 49 MB and 406 MB.
+The numbers in the README are from December 2026, five runs each (three with `--long`), on 2 cores of an x64 server.
 
 ```bash
 python3 conformance/memory.py --sessions 1,5,10 oc-slim=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
