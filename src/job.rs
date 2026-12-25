@@ -322,6 +322,11 @@ impl Jobs {
         self.running.lock().unwrap().contains_key(id)
     }
 
+    /// Whether somebody wants it to end.
+    pub fn is_cancelled(&self, id: &str) -> bool {
+        self.running.lock().unwrap().get(id).is_some_and(|entry| entry.cancelled)
+    }
+
     /// Takes a job out because it is over.
     pub fn finish(&self, id: &str) -> Option<Finished> {
         let entry = self.running.lock().unwrap().shift_remove(id)?;

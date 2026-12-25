@@ -32,6 +32,31 @@ const chunk = (delta: object, finish: string | null = null) => ({
   model: "fake",
   choices: [{ index: 0, delta, finish_reason: finish }],
 })
+/** Tool calls, each as ID, name and arguments. */
+const tools = (calls: [string, string, object][]) =>
+  sse(
+    chunk({
+      role: "assistant",
+      content: null,
+      tool_calls: calls.map(([id, name, args], index) => ({
+        index,
+        id,
+        type: "function",
+        function: { name, arguments: JSON.stringify(args) },
+      })),
+    }),
+    chunk({}, "tool_calls"),
+    "[DONE]",
+  )
+/** The ID of the subagent, as soon as it has work. */
+const handed = async (t: Context, id: string): Promise<string> => {
+  for (let i = 0; i < 9000; i++) {
+    const found = t.server.events.find((e) => e.type === "experimental.job.updated" && e.data.info.sessionID === id)
+    if (found) return found.data.info.id
+    await sleep(1)
+  }
+  throw new Error("the subagent never got any work")
+}
 const story = async (t: Context, id: string) =>
   (await t.messages(id)).map((
     m,
@@ -583,5 +608,256 @@ export const probes: Record<string, Probe> = {
         ),
       }
     },
+  },
+  "a rule that changes while the model answers": {
+    config: (s) => {
+      instead(s, async (_, body) => {
+        if (body.messages.at(-1).role === "tool") return undefined
+        await sleep(1200)
+        return tools([["call_1", "write", { path: "a.txt", content: "x" }]])
+      })
+      return allow
+    },
+    run: async (t) => {
+      const out: Record<string, unknown> = {}
+      for (const effect of ["deny", "ask", "allow"]) {
+        const id = await t.session("s")
+        await t.say(id, "write it")
+        await sleep(500)
+        const file = t.file("a.txt")
+        fs.rmSync(file, { force: true })
+        const changed = await t.server.fetch("PATCH", `/api/session/${id}`, {
+          permissions: [{ action: "edit", resource: "*", effect }],
+        })
+        await sleep(1700)
+        const asks = await t.quiet("GET", `/api/session/${id}/permission`)
+        for (const p of asks) await t.answer(id, p, "reject")
+        await t.idle(id)
+        out[effect] = { changed: changed.status, asks: asks.length, written: fs.existsSync(file) }
+      }
+      return out
+    },
+  },
+  "always, and a rule that changed in between": {
+    config: (s) => {
+      instead(s, (_, body) => {
+        const said = JSON.stringify(body.messages.at(-1))
+        const name = /write (\w)/.exec(said)?.[1]
+        return name && !said.includes("tool_call_id")
+          ? tools([["call_1", "write", { path: `${name}.txt`, content: "x" }]])
+          : undefined
+      })
+      return { permissions: [{ action: "edit", resource: "*", effect: "ask" }] }
+    },
+    run: async (t) => {
+      const [a, b, c] = [await t.session("a"), await t.session("b"), await t.session("c")]
+      for (const [id, name] of [[a, "a"], [b, "b"], [c, "c"]]) await t.say(id, `write ${name}`)
+      const [p] = [await t.permission(a), await t.permission(b), await t.permission(c)]
+      const changed = await t.server.fetch("PATCH", `/api/session/${b}`, {
+        permissions: [{ action: "edit", resource: "*", effect: "deny" }],
+      })
+      await t.answer(a, p, "always")
+      await sleep(700)
+      const waits = await Promise.all(
+        [a, b, c].map(async (id) => (await t.quiet("GET", `/api/session/${id}/permission`)).length),
+      )
+      return {
+        changed: changed.status,
+        waits,
+        written: ["a", "b", "c"].map((name) => fs.existsSync(t.file(`${name}.txt`))),
+      }
+    },
+  },
+  "work for a subagent that is rewound": {
+    config: () => allow,
+    run: async (t) => {
+      const id = await t.session("s")
+      await t.say(id, `DO subagent ${JSON.stringify({ agent: "general", description: "d", prompt: "hello" })}`)
+      await sleep(1500)
+      await t.idle(id)
+      const child = (await t.quiet("GET", `/api/session?parentID=${id}`))[0].id
+      const first = (await t.messages(child)).find((m) => m.type === "user")
+      const staged = await t.server.fetch("POST", `/api/session/${child}/revert/stage`, { messageID: first.id })
+      await t.say(
+        id,
+        `DO subagent ${JSON.stringify({ agent: "general", description: "d", prompt: "again", sessionID: child })}`,
+      )
+      await sleep(2500)
+      const jobs = await t.quiet("GET", `/api/experimental/job?sessionID=${id}`)
+      return {
+        staged: staged.status,
+        jobs: jobs.length,
+        child: (await story(t, child)).map((m) => [m[0], m[5]]),
+        inbox: await inbox(t, child),
+        // When it rests in between depends on how fast the subagent is.
+        parent: (await story(t, id)).map((m) => m[0]).filter((kind) => kind !== "idle"),
+      }
+    },
+  },
+  "stopped by the user just before the server stops": {
+    config: () => allow,
+    run: async (t) => {
+      const id = await t.session("s")
+      await t.say(
+        id,
+        `DO shell ${JSON.stringify({ command: "trap '' TERM; for i in 1 2 3 4 5 6; do sleep 0.5; done" })}`,
+      )
+      await sleep(900)
+      const stopped = await t.server.fetch("POST", `/api/session/${id}/interrupt`, {})
+      await edit(t, () => {})
+      await sleep(2000)
+      return {
+        stopped: stopped.body,
+        busy: await t.active(id),
+        story: (await story(t, id)).map((m) => [m[0], m[2], m[5]]),
+      }
+    },
+  },
+  "two calls with the same ID": {
+    config: (s) => {
+      const line = { command: "echo x >> ran.txt" }
+      instead(s, (n) => n === 1 ? tools([["call_1", "shell", line], ["call_1", "shell", line]]) : undefined)
+      return allow
+    },
+    run: async (t) => {
+      const id = await t.session("s")
+      await t.say(id, "go")
+      await t.idle(id)
+      const parts = (await t.messages(id)).flatMap((m) => m.content ?? []).filter((p: any) => p.type === "tool")
+      const file = t.file("ran.txt")
+      return {
+        ran: fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").length - 1 : 0,
+        parts: parts.map((p: any) => [p.state.status, p.state.error?.message]),
+        why: (await t.messages(id)).map((m) => m.error?.message),
+        story: (await story(t, id)).map((m) => [m[0], m[1], m[2], m[4]]),
+      }
+    },
+  },
+  "summaries that were never finished": {
+    run: async (t) => {
+      const out: Record<string, unknown> = {}
+      for (
+        const [name, states] of Object.entries({
+          covered: ["running", "completed"],
+          both: ["running", "running"],
+          one: ["running"],
+        })
+      ) {
+        const id = await t.session(name)
+        await t.say(id, "one")
+        await t.idle(id)
+        await edit(t, (db) => {
+          let seq = row(db, "select max(seq) n from session_message where session_id=?", id)[0].n + 100
+          states.forEach((status, i) =>
+            db.query("insert into session_message values (?,?,?,?,?,?,?)").run(
+              `msg_${name.padEnd(11, "0").slice(0, 11)}${i}${"a".repeat(14)}`,
+              id,
+              "compaction",
+              ++seq,
+              1,
+              1,
+              JSON.stringify({ status, reason: "auto", summary: "s", time: { created: 1 } }),
+            )
+          )
+          db.query("update event_sequence set seq = ? where aggregate_id = ?").run(seq, id)
+        })
+        await t.say(id, "two")
+        await sleep(300)
+        await t.idle(id)
+        out[name] = {
+          waiting: await inbox(t, id),
+          summaries: look(
+            t,
+            (db) =>
+              row(
+                db,
+                "select data ->> '$.status' s from session_message where session_id=? and type='compaction' order by seq",
+                id,
+              ).map((r) => r.s),
+          ),
+          story: (await story(t, id)).map((m) => [m[0], m[2], m[5]]),
+        }
+      }
+      return out
+    },
+  },
+  "a subagent that is called off at once": {
+    config: () => allow,
+    run: async (t) => {
+      const rounds = [0, 0, 0, 1, 1, 2, 3, 5, 8, 12, 20, 40]
+      const ends = await Promise.all(rounds.map(async (gap) => {
+        const id = await t.session("s")
+        await t.say(
+          id,
+          `DO subagent ${
+            JSON.stringify({ agent: "general", description: "d", prompt: 'DO shell {"command":"sleep 8"}' })
+          }`,
+        )
+        const list = `/api/experimental/job?sessionID=${id}`
+        const job = { id: await handed(t, id) }
+        await sleep(gap)
+        const reply = await t.server.fetch("POST", `/api/experimental/job/${job.id}/cancel`)
+        await t.idle(id)
+        return [reply.status, (await t.quiet("GET", list)).length, await t.active(job.id)]
+      }))
+      return ends
+    },
+  },
+  "stopped as soon as the server is back": {
+    config: () => allow,
+    run: async (t) => {
+      const ids = await Promise.all(Array.from({ length: 6 }, () => t.session("s")))
+      for (const id of ids) await t.say(id, `DO shell {"command":"sleep 9"}`)
+      await sleep(900)
+      await edit(t, () => {})
+      await sleep(100)
+      const stops = await Promise.all(ids.map((id) => t.server.fetch("POST", `/api/session/${id}/interrupt`, {})))
+      await sleep(1500)
+      const asked = t.model.asked.length
+      await edit(t, () => {})
+      await sleep(2000)
+      return {
+        stops: stops.map((stop) => stop.status),
+        again: t.model.asked.length - asked,
+        busy: await Promise.all(ids.map((id) => t.active(id))),
+      }
+    },
+  },
+  "a session that is deleted as it hands out work": {
+    config: () => allow,
+    run: async (t) => {
+      const ends = await Promise.all(Array.from({ length: 24 }, async (_, i) => {
+        const id = await t.session("s")
+        await t.say(
+          id,
+          `DO subagent ${
+            JSON.stringify({ agent: "general", description: "d", prompt: 'DO shell {"command":"sleep 8"}' })
+          }`,
+        )
+        await handed(t, id)
+        await sleep(i % 8)
+        const reply = await t.server.fetch("DELETE", `/api/session/${id}`)
+        return `${reply.status}, then ${(await t.server.fetch("GET", `/api/session/${id}`)).status}`
+      }))
+      return { ends: [...new Set(ends)], left: (await t.quiet("GET", "/api/session?limit=200")).length }
+    },
+  },
+  "a message right after a stop": {
+    run: async (t) =>
+      await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+        const id = await t.session("s")
+        await t.say(id, "one")
+        await t.server.until(
+          "the answer",
+          () => t.server.events.some((e) => e.type === "session.step.ended" && e.data.sessionID === id),
+        )
+        await sleep(i * 4)
+        await t.server.fetch("POST", `/api/session/${id}/interrupt`, {})
+        await t.say(id, "two")
+        await sleep(500)
+        await t.idle(id)
+        const last = (await story(t, id)).filter((m) => m[0] === "assistant").at(-1)
+        return [last?.[5], await inbox(t, id)]
+      })),
   },
 }

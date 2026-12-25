@@ -273,11 +273,10 @@ impl Line<'_> {
         let running: Option<(String, Value)> = db
             .prepare_cached(
                 "SELECT id, data FROM session_message WHERE session_id = ?1 AND type = 'compaction'
-                 ORDER BY seq DESC LIMIT 1",
+                 AND data ->> '$.status' = 'running' ORDER BY seq DESC LIMIT 1",
             )?
             .query_row([self.session], |row| row.try_into())
-            .optional()?
-            .filter(|(_, data): &(String, Value)| data["status"] == "running");
+            .optional()?;
         let Some((id, running)) = running else { return self.add(db, "compaction", data) };
         if let Some(fields) = data.as_object_mut() {
             fields.retain(|_, value| !value.is_null());

@@ -69,6 +69,7 @@ impl Engine {
             stop: CancellationToken::new(),
             again: false,
             silent: false,
+            called_off: false,
             paused: true,
             finished: CancellationToken::new(),
         };

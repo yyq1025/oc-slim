@@ -1,5 +1,6 @@
 //! One request to the model and the tools it calls.
 
+use std::collections::HashSet;
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -279,6 +280,10 @@ struct Answer<'a> {
     pending: Option<Change>,
     flushed: Option<Instant>,
     called: bool,
+    /// Tool calls that are complete.
+    calls: HashSet<String>,
+    /// The provider mixes things up, so nothing more of this answer can be trusted.
+    broken: Option<Problem>,
     visible: bool,
     finish: Option<ai::FinishDetails>,
     usage: Option<ai::Usage>,
@@ -336,6 +341,8 @@ async fn attempt(
         pending: None,
         flushed: None,
         called: false,
+        calls: HashSet::new(),
+        broken: None,
         visible: false,
         finish: None,
         usage: None,
@@ -379,6 +386,10 @@ async fn attempt(
                     answer.called |= call.provider_executed != Some(true);
                     start_tool(turn, tools, &answer.message, call, &stop, last, &work);
                 }
+                if answer.broken.is_some() {
+                    stop.cancel();
+                    break;
+                }
                 let flush = answer.pending.is_some().then(|| answer.flushed.map_or_else(Instant::now, |at| at + PACE));
                 tokio::select! {
                     biased;
@@ -405,7 +416,10 @@ async fn attempt(
         answer.close().await?;
         turn.log.tell(Change::Streamed { message: answer.message.clone() }).await?;
     }
-    while let Some(settled) = work.next().await {
+    while let Some(mut settled) = work.next().await {
+        if let (Some(problem), Err(failure)) = (&answer.broken, &mut settled.1) {
+            failure.problem = problem.clone();
+        }
         declined |= settle(turn, &answer.message, settled, &stop).await?;
     }
     answer.abandon(interrupted || stop.is_cancelled()).await?;
@@ -421,6 +435,7 @@ async fn attempt(
     }
     let error = match &failure {
         _ if interrupted => Some(Problem::aborted("Step interrupted")),
+        _ if answer.broken.is_some() => answer.broken.take(),
         Some(error) => Some(problem(error)),
         None if matches!(reason, None | Some(ai::FinishReason::Error)) => {
             Some(Problem::new("provider.invalid-output", NO_REASON))
@@ -581,7 +596,11 @@ impl Answer<'_> {
                 let native = self.native(end.native);
                 self.end_thought(&end.id, end.text, native).await?;
             }
-            StreamEvent::ToolInputStart(start) => self.input(&start.id, &start.name).await?,
+            StreamEvent::ToolInputStart(start) => {
+                if !self.is_repeated(&start.id) {
+                    self.input(&start.id, &start.name).await?;
+                }
+            }
             StreamEvent::ToolInputDelta(piece) => {
                 self.input(&piece.id, &piece.name).await?;
                 self.inputs[&piece.id].0.push_str(&piece.text);
@@ -591,6 +610,7 @@ impl Answer<'_> {
                 self.input(&broken.id, &broken.name).await?;
                 self.end_input(&broken.id, Some(&broken.raw)).await?;
                 self.inputs.shift_remove(&broken.id);
+                self.calls.insert(broken.id.clone());
                 self.called = true;
                 let text = "The tool input could not be parsed as JSON, so the call was not executed. Reissue the \
                             call with valid JSON arguments.";
@@ -599,9 +619,13 @@ impl Answer<'_> {
             }
             StreamEvent::ToolCall(mut call) => {
                 self.visible = true;
+                if self.is_repeated(&call.id) {
+                    return Ok(None);
+                }
                 self.input(&call.id, &call.name).await?;
                 self.end_input(&call.id, Some(&call.input.to_string())).await?;
                 self.inputs.shift_remove(&call.id);
+                self.calls.insert(call.id.clone());
                 if !call.input.is_object() {
                     call.input = json!({"value": call.input});
                 }
@@ -687,6 +711,15 @@ impl Answer<'_> {
         self.flush().await?;
         let (message, ordinal) = (self.message.clone(), block.ordinal);
         self.tell(Change::ReasoningEnded { message, ordinal, text: text.unwrap_or(block.text), native }).await
+    }
+
+    /// Running a call twice could do harm, and its result would belong to nobody.
+    fn is_repeated(&mut self, id: &str) -> bool {
+        let is_repeated = self.calls.contains(id);
+        if is_repeated {
+            self.broken = Some(Problem::new("unknown", format!("Duplicate tool input start: {id}")));
+        }
+        is_repeated
     }
 
     async fn input(&mut self, id: &str, name: &str) -> Result<()> {

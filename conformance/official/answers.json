@@ -3557,5 +3557,403 @@
    "low 9",
    "see \"media:x\""
   ]
- }
+ },
+ "a rule that changes while the model answers": {
+  "deny": {
+   "changed": 204,
+   "asks": 0,
+   "written": false
+  },
+  "ask": {
+   "changed": 204,
+   "asks": 1,
+   "written": false
+  },
+  "allow": {
+   "changed": 204,
+   "asks": 0,
+   "written": true
+  }
+ },
+ "always, and a rule that changed in between": {
+  "changed": 204,
+  "waits": [
+   0,
+   1,
+   0
+  ],
+  "written": [
+   true,
+   false,
+   true
+  ]
+ },
+ "work for a subagent that is rewound": {
+  "staged": 200,
+  "jobs": 0,
+  "child": [
+   [
+    "user",
+    null
+   ],
+   [
+    "assistant",
+    "You said: again"
+   ],
+   [
+    "idle",
+    null
+   ]
+  ],
+  "inbox": 0,
+  "parent": [
+   "user",
+   "assistant",
+   "assistant",
+   "synthetic",
+   "assistant",
+   "user",
+   "assistant",
+   "assistant",
+   "synthetic",
+   "assistant"
+  ]
+ },
+ "stopped by the user just before the server stops": {
+  "stopped": {
+   "interrupted": true
+  },
+  "busy": false,
+  "story": [
+   [
+    "user",
+    null,
+    null
+   ],
+   [
+    "assistant",
+    "aborted",
+    "tool"
+   ],
+   [
+    "idle",
+    null,
+    null
+   ]
+  ]
+ },
+ "two calls with the same ID": {
+  "ran": 0,
+  "parts": [
+   [
+    "error",
+    "Duplicate tool input start: call_1"
+   ]
+  ],
+  "why": [
+   null,
+   "Duplicate tool input start: call_1",
+   "Duplicate tool input start: call_1"
+  ],
+  "story": [
+   [
+    "user",
+    null,
+    null,
+    "open"
+   ],
+   [
+    "assistant",
+    "error",
+    "unknown",
+    "closed"
+   ],
+   [
+    "idle",
+    null,
+    "unknown",
+    "open"
+   ]
+  ]
+ },
+ "summaries that were never finished": {
+  "covered": {
+   "waiting": 0,
+   "summaries": [
+    "failed",
+    "completed"
+   ],
+   "story": [
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: one"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ],
+    [
+     "compaction",
+     "compaction.interrupted",
+     null
+    ],
+    [
+     "compaction",
+     null,
+     null
+    ],
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: two"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ]
+   ]
+  },
+  "both": {
+   "waiting": 0,
+   "summaries": [
+    "failed",
+    "failed"
+   ],
+   "story": [
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: one"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ],
+    [
+     "compaction",
+     "compaction.interrupted",
+     null
+    ],
+    [
+     "compaction",
+     "compaction.interrupted",
+     null
+    ],
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: two"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ]
+   ]
+  },
+  "one": {
+   "waiting": 0,
+   "summaries": [
+    "failed"
+   ],
+   "story": [
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: one"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ],
+    [
+     "compaction",
+     "compaction.interrupted",
+     null
+    ],
+    [
+     "user",
+     null,
+     null
+    ],
+    [
+     "assistant",
+     null,
+     "You said: two"
+    ],
+    [
+     "idle",
+     null,
+     null
+    ]
+   ]
+  }
+ },
+ "a subagent that is called off at once": [
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ],
+  [
+   204,
+   0,
+   false
+  ]
+ ],
+ "stopped as soon as the server is back": {
+  "stops": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "again": 0,
+  "busy": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ]
+ },
+ "a session that is deleted as it hands out work": {
+  "ends": [
+   "204, then 404"
+  ],
+  "left": 0
+ },
+ "a message right after a stop": [
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ],
+  [
+   "You said: two",
+   0
+  ]
+ ]
 }

@@ -188,6 +188,8 @@ impl Engine {
         let Some((job, over)) = self.jobs.cancel(id) else { return Ok(()) };
         if let Work::Subagent { child, .. } = &job.work {
             self.interrupt(child, false).await?;
+            // If it never got to work, nobody else would say that it is over.
+            self.poke(child, Start::Fresh);
         }
         over.cancelled().await;
         Ok(())
@@ -198,7 +200,10 @@ impl Engine {
         let Some(job) = self.jobs.drop(id) else { return Ok(()) };
         if let Work::Subagent { child, .. } = &job.work {
             self.silence(child);
-            self.interrupt(child, false).await?;
+            // One that is being deleted was stopped already, and hears of nothing any more.
+            if !self.deleting.lock().unwrap().contains(child) {
+                self.interrupt(child, false).await?;
+            }
         }
         self.db.write(move |write| job.forget(write)).await
     }

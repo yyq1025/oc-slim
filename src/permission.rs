@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::event::{Bus, Event};
 use crate::id;
 use crate::project::Location;
-use crate::session::{Effect, Rule};
+use crate::session::{self, Effect, Rule};
 
 /// Actions whose resources are paths. Like the file system of macOS, they do not tell upper from lower case.
 pub const PATHS: [&str; 3] = ["external_directory", "read", "edit"];
@@ -127,9 +127,7 @@ type Answer = Result<(), Refusal>;
 
 struct Pending {
     request: Request,
-    location: Location,
-    project: String,
-    rules: Arc<[Rule]>,
+    asker: Asker,
     answer: oneshot::Sender<Answer>,
 }
 
@@ -145,7 +143,9 @@ pub struct Asker {
     pub session: String,
     pub project: String,
     pub location: Location,
-    pub rules: Arc<[Rule]>,
+    /// The rules of the agent. Those of the session are looked up each time, because the user may change them while the
+    /// model answers.
+    pub agent: Arc<[Rule]>,
     pub source: Source,
 }
 
@@ -165,8 +165,21 @@ impl Permissions {
 
     /// Whether the wish is granted without asking.
     pub async fn judge(&self, asker: &Asker, wish: &Wish<'_>) -> Result<Effect> {
-        let approved = self.approved(&asker.project).await?;
-        Ok(judge(&asker.rules, &approved, wish.action, &wish.resources))
+        let (rules, approved) = self.rules(asker).await?;
+        Ok(judge(&rules, &approved, wish.action, &wish.resources))
+    }
+
+    /// Whether any rule forbids a part of this action.
+    pub async fn has_ban(&self, asker: &Asker, action: &str) -> Result<bool> {
+        Ok(has_ban(&self.rules(asker).await?.0, action))
+    }
+
+    /// The rules as they are now, and what the user approved for good.
+    async fn rules(&self, asker: &Asker) -> Result<(Vec<Rule>, Vec<Rule>)> {
+        let session = asker.session.clone();
+        let own = self.db.read(move |db| Ok(session::get(db, &session)?.permissions)).await?;
+        let own = own.into_iter().flat_map(|rules| rules.0);
+        Ok((asker.agent.iter().cloned().chain(own).collect(), self.approved(&asker.project).await?))
     }
 
     /// Returns once the wish is granted. Dropping the future takes the question back without a word.
@@ -188,13 +201,7 @@ impl Permissions {
         let (answer, answered) = oneshot::channel();
         let event = Event::new("permission.asked", serde_json::to_value(&request)?).at(asker.location.clone());
         let taken_back = TakenBack { permissions: self, id: request.id.clone() };
-        self.pending.lock().unwrap().push_back(Pending {
-            request,
-            location: asker.location.clone(),
-            project: asker.project.clone(),
-            rules: asker.rules.clone(),
-            answer,
-        });
+        self.pending.lock().unwrap().push_back(Pending { request, asker: asker.clone(), answer });
         self.bus.publish(event);
         let answer = answered.await.unwrap_or(Err(Refusal::Cancelled));
         drop(taken_back);
@@ -209,7 +216,11 @@ impl Permissions {
     /// What waits for an answer in one folder.
     pub fn list_in(&self, location: &Location) -> Vec<Request> {
         let pending = self.pending.lock().unwrap();
-        pending.iter().filter(|pending| pending.location == *location).map(|pending| pending.request.clone()).collect()
+        pending
+            .iter()
+            .filter(|pending| pending.asker.location == *location)
+            .map(|pending| pending.request.clone())
+            .collect()
     }
 
     pub fn find(&self, session: &str, id: &str) -> Result<Request> {
@@ -222,7 +233,7 @@ impl Permissions {
         let Some(first) = self.take(|pending| pending.request.id == id).pop() else {
             return Err(Error::PermissionNotFound(id.to_owned()));
         };
-        let (project, source) = (first.project.clone(), first.request.source.message.clone());
+        let (project, source) = (first.asker.project.clone(), first.request.source.message.clone());
         let save = first.request.save.clone().filter(|_| decision == Decision::Always);
         if let Some(save) = &save {
             let (project, action, save) = (project.clone(), first.request.action.clone(), save.clone());
@@ -241,12 +252,19 @@ impl Permissions {
         }
         self.answer(first, decision, Ok(()));
         if save.is_some() {
-            let approved = self.approved(&project).await?;
-            let now_fine = self.take(|other| {
-                let Request { action, resources, .. } = &other.request;
-                other.project == project && judge(&other.rules, &approved, action, resources) == Effect::Allow
-            });
-            now_fine.into_iter().for_each(|other| self.answer(other, decision, Ok(())));
+            let same = |other: &&Pending| other.asker.project == project;
+            let others: Vec<_> = {
+                let pending = self.pending.lock().unwrap();
+                pending.iter().filter(same).map(|other| (other.asker.clone(), other.request.clone())).collect()
+            };
+            for (asker, Request { id, action, resources, .. }) in others {
+                // One that belongs to a session that is gone is none of ours.
+                let Ok((rules, approved)) = self.rules(&asker).await else { continue };
+                if judge(&rules, &approved, &action, &resources) == Effect::Allow {
+                    let now_fine = self.take(|other| other.request.id == id);
+                    now_fine.into_iter().for_each(|other| self.answer(other, decision, Ok(())));
+                }
+            }
         }
         Ok(())
     }
@@ -268,7 +286,7 @@ impl Permissions {
         let data = json!({
             "sessionID": pending.request.session, "requestID": pending.request.id, "reply": decision,
         });
-        self.bus.publish(Event::new("permission.replied", data).at(pending.location));
+        self.bus.publish(Event::new("permission.replied", data).at(pending.asker.location));
         // Fails only when the tool was stopped in the meantime.
         let _ = pending.answer.send(answer);
     }

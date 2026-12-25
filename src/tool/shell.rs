@@ -11,7 +11,7 @@ use super::output::Room;
 use super::{Call, Failure, Output, Tool, fields};
 use crate::id;
 use crate::job::Job;
-use crate::permission::{Wish, has_ban};
+use crate::permission::Wish;
 use crate::script::book::head;
 use crate::session::message::{Content, Problem};
 use crate::shell::ending::{Ending, capture, capture_up_to};
@@ -245,7 +245,7 @@ async fn approve(call: &Call<'_>, command: &str, folder: &Target) -> Result<(), 
 
 /// Nobody can tell what this script does, so it is approved as a whole or not at all.
 async fn approve_whole(call: &Call<'_>, command: &str, reason: Opaque) -> Result<(), Failure> {
-    if has_ban(&call.turn.rules, "shell") {
+    if call.turn.engine.permissions.has_ban(&call.asker, "shell").await? {
         return Err(Failure::new(format!(
             "Portable shell scanner cannot analyze command: {reason}. A shell deny rule is configured and the command \
              cannot be checked against it; rewrite it without eval or other dynamic execution."

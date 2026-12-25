@@ -133,6 +133,8 @@ struct Active {
     again: bool,
     /// The parent of this subagent does not want to hear how it ends.
     silent: bool,
+    /// The user wants it to stop, which counts even if the server stops right after.
+    called_off: bool,
     /// Nobody works on it; it is only kept from being worked on.
     paused: bool,
     finished: CancellationToken,
@@ -307,6 +309,7 @@ impl Engine {
             stop: stop.clone(),
             again: false,
             silent: false,
+            called_off: false,
             paused: false,
             finished: CancellationToken::new(),
         };
@@ -329,7 +332,7 @@ impl Engine {
                 active.remove(&session);
                 return;
             }
-            (entry.again, entry.silent) = (false, false);
+            (entry.again, entry.silent, entry.called_off) = (false, false, false);
             entry.stop = self.shutdown.child_token();
             (stop, start) = (entry.stop.clone(), Start::Fresh);
         }
@@ -338,16 +341,17 @@ impl Engine {
     /// One execution, from the first word to the last.
     async fn execute(self: &Arc<Self>, session: &str, stop: &CancellationToken, start: Start) -> Result<()> {
         let log = self.log(session).await?;
-        let begin = log.clone();
+        let (begin, stopped) = (log.clone(), stop.clone());
         let begun = self.db.write(move |write| {
-            // Old work goes on without it, and so does not take what has rung in the meantime away from the next.
-            if start == Start::Fresh && !answer(write, &begin.session)? {
+            // What rang after a stop is for the next execution. Old work goes on without it, and so does not take what
+            // has rung in the meantime away from the next. If it was stopped it still has to begin, to be over for good.
+            if start == Start::Fresh && (stopped.is_cancelled() || !answer(write, &begin.session)?) {
                 return Ok(None);
             }
             begin.record(write, Change::Started {})?;
             Ok(Some(write.last_number(&begin.session)?))
         });
-        let Some(begun) = begun.await? else { return Ok(()) };
+        let Some(begun) = begun.await? else { return self.give_up(&log).await };
         let reach = if start == Start::Fresh { Reach::All } else { Reach::Tasks };
         let head = move |db: &Connection, session: &str| Ok(inbox::next(db, session, reach)?.head().map(str::to_owned));
         let id = log.session.clone();
@@ -378,7 +382,8 @@ impl Engine {
                 Change::Failed { error }
             }
             Err(End::Interrupted) => {
-                let reason = if self.shutdown.is_cancelled() { Reason::Shutdown } else { Reason::User };
+                let called_off = self.active.lock().unwrap().get(session).is_some_and(|active| active.called_off);
+                let reason = if self.shutdown.is_cancelled() && !called_off { Reason::Shutdown } else { Reason::User };
                 Change::Interrupted { reason }
             }
         };
@@ -412,8 +417,10 @@ impl Engine {
                     continue;
                 }
                 Next::Nothing if step.is_none() => {
-                    let session = log.session.clone();
-                    if self.db.write(move |write| ring(write, &session, false)).await? {
+                    let (session, stopped) = (log.session.clone(), stop.clone());
+                    // After a stop it rings for somebody else.
+                    let quiet = move |write: &mut Write| Ok(stopped.is_cancelled() || ring(write, &session, false)?);
+                    if self.db.write(quiet).await? {
                         continue;
                     }
                     let session = log.session.clone();
@@ -637,8 +644,9 @@ impl Engine {
                 Ok(more)
             })
             .await?;
-        let interrupted = match self.active.lock().unwrap().get(session) {
+        let interrupted = match self.active.lock().unwrap().get_mut(session) {
             Some(active) if !active.paused && !active.stop.is_cancelled() => {
+                active.called_off = true;
                 active.stop.cancel();
                 true
             }
@@ -669,7 +677,12 @@ impl Engine {
                 Work::Shell { .. } => {
                     let _ = tokio::time::timeout(FAREWELL, self.cancel_job(&job.id, false)).await;
                 }
-                Work::Subagent { .. } => self.drop_job(&job.id).await?,
+                Work::Subagent { .. } => {
+                    // Whatever is left of it goes with the session.
+                    if let Err(error) = self.drop_job(&job.id).await {
+                        tracing::warn!("could not end {}: {error}", job.id);
+                    }
+                }
             }
         }
         for id in &family {

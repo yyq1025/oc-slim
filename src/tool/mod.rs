@@ -162,7 +162,7 @@ impl<'a> Call<'a> {
             session: turn.log.session.to_string(),
             project: turn.project.id.clone(),
             location: turn.log.location.clone(),
-            rules: turn.rules.clone(),
+            agent: turn.agent.permissions.iter().cloned().collect(),
             source: Source { kind: "tool", message: message.clone(), call: id.clone() },
         };
         Self { turn, offered, in_script: false, message, id, stop, asker, progress: Mutex::default() }

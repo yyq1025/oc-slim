@@ -6,7 +6,7 @@ use rusqlite::{Connection, params};
 use serde_json::{json, to_value};
 
 use super::background::{Note, note};
-use super::{Engine, Log, Start, ring};
+use super::{Engine, Log, Start, rewind, ring};
 use crate::db::Write;
 use crate::error::Result;
 use crate::id;
@@ -27,12 +27,12 @@ impl Engine {
     /// Gives work to a subagent. One that is busy already hears of it as soon as it can.
     pub async fn assign(self: &Arc<Self>, job: Job, message: User) -> Result<()> {
         let log = self.log(&job.id).await?;
-        let new = !self.jobs.is_running(&job.id);
-        if new {
-            self.jobs.add(job.clone(), None);
-        }
-        let child = job.id.clone();
+        let (engine, child) = (self.clone(), job.id.clone());
+        let _turn = self.rewinding.lock(child.clone()).await;
         let assign = move |write: &mut Write| {
+            // Like any new message, this one makes a rewind final.
+            rewind::commit(write, &log)?;
+            let new = !engine.jobs.is_running(&job.id);
             if new {
                 job.save(write)?;
                 write.announce(job.updated("running"));
@@ -40,10 +40,22 @@ impl Engine {
             let item = Item { kind: "user".to_owned(), payload: to_value(message)?, delivery: Delivery::Steer };
             log.record(write, Change::Enqueued { id: id::ascending("msg"), item })?;
             ring(write, &log.session, true)?;
+            if new {
+                // Whoever calls it off from here on has to wait for the database, and finds all of it there.
+                engine.jobs.add(job, None);
+            }
             Ok(())
         };
         self.db.write(assign).await?;
         self.poke(&child, Start::Fresh);
+        Ok(())
+    }
+
+    /// Reports work that was called off before it began.
+    pub(super) async fn give_up(self: &Arc<Self>, log: &Log) -> Result<()> {
+        if self.jobs.is_cancelled(&log.session) {
+            self.finish(log, Change::Interrupted { reason: Reason::User }, 0).await?;
+        }
         Ok(())
     }
 
