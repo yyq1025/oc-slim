@@ -3,7 +3,7 @@
 use opencode_ai as ai;
 use serde_json::{Value, json};
 
-use super::{Turn, estimate, sight};
+use super::{Turn, estimate, prompt, sight};
 use crate::attachment;
 pub use crate::attachment::Piece;
 use crate::model::Chosen;
@@ -25,29 +25,12 @@ pub const JSON: &str = "$opencodeJsonResult";
 const LAST_STEP: &str =
     "This is your last step: tools won't run. Reply with what you did, what's left, and what to do next.";
 
-/// The start of the system prompt, with advice for the tools that are there.
-fn base(tools: &[Definition]) -> String {
-    const SHELL: &str = "- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do \
-        what you need.\n- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the \
-        output becomes noisy in a way that makes the user's side of the conversation worse.";
-    const WRITE: &str = "- Use the write tool to create files or completely replace their content. Prefer using the \
-        edit tool for targeted changes.";
-    const EDIT: &str = "- Use the edit tool for targeted changes to existing text files. It replaces the exact text \
-        in `oldString` with `newString`, and the values must differ. By default, `oldString` must occur exactly \
-        once. If it occurs multiple times, include more surrounding context to make it unique or set `replaceAll` to \
-        true to replace every occurrence.";
-    let advice = [("shell", SHELL), ("write", WRITE), ("edit", EDIT)];
-    let useful = advice.iter().filter(|(name, _)| tools.iter().any(|tool| tool.name == *name));
-    let useful: Vec<_> = useful.map(|(_, advice)| *advice).collect();
-    include_str!("../agent/prompt/system.txt").trim_end().replace("${OPENCODE_TOOL_GUIDANCE}", &useful.join("\n"))
-}
-
 /// The whole system prompt.
 pub fn system(turn: &Turn, model: &Chosen, tools: &[Definition], instructions: &str) -> String {
     let reference = &model.reference;
     format!(
         "{}\n\n# Your Model\n- Name: {}\n- Provider ID: {}\n- Model ID: {}\n{instructions}",
-        turn.agent.system.clone().unwrap_or_else(|| base(tools)),
+        turn.agent.system.clone().unwrap_or_else(|| prompt::base(model, tools)),
         model.name,
         reference.provider,
         reference.id,
@@ -69,13 +52,12 @@ pub fn build(
         messages.push(ai::Message::assistant_text(LAST_STEP));
     }
     let size = estimate::request(history, &model.reference.provider, estimate::fixed(&system, tools));
-    let definitions = tools
-        .iter()
-        .map(|tool| ai::ToolDefinition::new(tool.name.as_str(), tool.description.as_str(), tool.parameters.clone()));
-    let request = ai::Request::messages(model.handle.clone(), messages)
-        .system(system)
-        .tools(definitions)
-        .max_tokens(model.room(size, MARGIN));
+    let definitions = tools.iter().map(|tool| {
+        let definition = ai::ToolDefinition::new(&tool.name, &tool.description, tool.parameters.clone());
+        tool.freeform.clone().into_iter().fold(definition, ai::ToolDefinition::freeform)
+    });
+    let mut request = ai::Request::messages(model.handle.clone(), messages).system(system).tools(definitions);
+    request.max_tokens = model.told(model.room(size, MARGIN));
     finish(request, turn, model)
 }
 

@@ -18,21 +18,13 @@ pub struct Wish {
 pub async fn export(State(app): super::State, Id(id): Id, Query(wish): Query<Wish>) -> Result<Json<Value>> {
     let mut info = serde_json::to_value(app.sessions.get(&id).await?)?;
     let mut messages = app.engine.db.read(move |db| message::since(db, &id, 0)).await?;
-    messages.retain(|(_, message)| is_settled(message));
+    messages.retain(|(_, message)| message::is_settled(message));
     let mut messages: Vec<_> = messages.into_iter().map(|(_, message)| message).collect();
     if wish.sanitize == Some(Flag::True) {
         redact_session(&mut info);
         messages.iter_mut().for_each(redact_message);
     }
     Ok(Json(json!({"data": {"info": info, "messages": messages}})))
-}
-
-fn is_settled(message: &Value) -> bool {
-    match message["type"].as_str() {
-        Some("assistant") => message.pointer("/time/completed").is_some(),
-        Some("shell" | "compaction") => message["status"] != "running",
-        _ => true,
-    }
 }
 
 /// Puts a note in the place of a text, if there is one.

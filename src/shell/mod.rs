@@ -25,6 +25,7 @@ use crate::error::{Error, Result};
 use crate::event::{Bus, Event};
 use crate::id;
 use crate::project::Location;
+use crate::tool::output::Room;
 
 /// How long a command may take to stop before it is killed.
 const POLITE: Duration = Duration::from_secs(3);
@@ -73,6 +74,8 @@ pub struct Info {
     pub pid: Option<u32>,
     pub exit: Option<i32>,
     pub signal: Option<&'static str>,
+    #[serde(skip)]
+    pub room: Room,
 }
 
 #[skip_serializing_none]
@@ -87,6 +90,8 @@ pub struct Start {
     pub command: String,
     pub cwd: PathBuf,
     pub shell: PathBuf,
+    /// How much of the output the model gets.
+    pub room: Room,
     pub folder: PathBuf,
     pub location: Location,
     pub metadata: Map<String, Value>,
@@ -166,6 +171,7 @@ impl Shells {
             command: start.command,
             cwd: start.cwd,
             shell: start.shell,
+            room: start.room,
             file,
             metadata: start.metadata,
             time: Times { started: id::now(), completed: None },

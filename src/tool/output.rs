@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::Output;
+use crate::config::Entry;
 use crate::id;
 use crate::session::message::Content;
 
@@ -11,6 +12,34 @@ pub const MAX_LINES: usize = 2_000;
 pub const MAX_BYTES: usize = 50 * 1024;
 /// How long the full output stays on disk.
 pub const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// How much of an output the model gets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Room {
+    pub lines: usize,
+    pub bytes: usize,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { lines: MAX_LINES, bytes: MAX_BYTES }
+    }
+}
+
+impl Room {
+    pub fn of(entries: &[Entry]) -> Self {
+        let wanted = entries.iter().rev().find_map(|entry| match entry {
+            Entry::Document { info, .. } => info.tool_output.as_ref(),
+            Entry::Directory { .. } => None,
+        });
+        let read = |name: &str| {
+            let number = wanted?.get(name)?.as_u64().filter(|number| *number > 0)?;
+            usize::try_from(number).ok()
+        };
+        let usual = Self::default();
+        Self { lines: read("max_lines").unwrap_or(usual.lines), bytes: read("max_bytes").unwrap_or(usual.bytes) }
+    }
+}
 
 /// The two ends of an output that are shown.
 pub struct Ends<'a> {
@@ -48,7 +77,8 @@ fn torn(bytes: &[u8], cut: usize) -> Option<(usize, usize)> {
 
 /// Splits an output of `size` bytes. `head` holds its beginning and `tail` everything from byte `tail_from` on; for an
 /// output in memory both are the whole of it.
-pub fn ends<'a>(head: &'a [u8], tail: &'a [u8], tail_from: usize, size: usize, max: usize, lines: usize) -> Ends<'a> {
+pub fn ends<'a>(head: &'a [u8], tail: &'a [u8], tail_from: usize, size: usize, room: Room) -> Ends<'a> {
+    let Room { lines, bytes: max } = room;
     let head_size = size.min(max.div_ceil(2));
     let tail_start = size.saturating_sub(max / 2);
     let start = &head[..start_end(head, head_size, lines.div_ceil(2), head_size == size, tail_start)];
@@ -161,7 +191,7 @@ pub struct Limits {
 
 impl Limits {
     /// Tools that already say whether they left something out are taken at their word.
-    pub async fn apply(&self, mut output: Output) -> Output {
+    pub async fn apply(&self, mut output: Output, room: Room) -> Output {
         if output.metadata.contains_key("truncated") {
             return output;
         }
@@ -180,7 +210,7 @@ impl Limits {
             all.push_str(text);
         }
         let (bytes, total) = (all.as_bytes(), count_lines(all.as_bytes()));
-        if total <= MAX_LINES && bytes.len() <= MAX_BYTES {
+        if total <= room.lines && bytes.len() <= room.bytes {
             output.metadata.insert("truncated".to_owned(), false.into());
             return output;
         }
@@ -193,7 +223,7 @@ impl Limits {
             Err(error) => format!("full output could not be saved: {error}"),
         };
         output.metadata.insert("truncated".to_owned(), true.into());
-        let shown = ends(bytes, bytes, 0, bytes.len(), MAX_BYTES, MAX_LINES).show(Some(total), &saved);
+        let shown = ends(bytes, bytes, 0, bytes.len(), room).show(Some(total), &saved);
         let first = output.content.iter().position(|part| matches!(part, Content::Text { .. }));
         output.content.retain(|part| matches!(part, Content::File { .. }));
         output.content.insert(first.unwrap_or_default(), Content::text(shown));
@@ -234,7 +264,7 @@ mod tests {
 
     fn cut(text: &str, max: usize, lines: usize) -> String {
         let bytes = text.as_bytes();
-        ends(bytes, bytes, 0, bytes.len(), max, lines).show(Some(count_lines(bytes)), "saved")
+        ends(bytes, bytes, 0, bytes.len(), Room { bytes: max, lines }).show(Some(count_lines(bytes)), "saved")
     }
 
     #[test]

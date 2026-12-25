@@ -18,7 +18,7 @@ use crate::project::Location;
 use crate::session::{Effect, Rule};
 
 /// Actions whose resources are paths. Like the file system of macOS, they do not tell upper from lower case.
-const PATHS: [&str; 3] = ["external_directory", "read", "edit"];
+pub const PATHS: [&str; 3] = ["external_directory", "read", "edit"];
 
 /// Whether `text` fits `pattern`, where `*` stands for anything and `?` for one character. A pattern that ends in ` *`
 /// also fits without the last word: `git *` covers plain `git`.

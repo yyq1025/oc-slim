@@ -20,7 +20,7 @@ use crate::git::{Repository, real};
 use crate::id;
 
 /// The project of everything that has none.
-const GLOBAL: &str = "global";
+pub const GLOBAL: &str = "global";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename = "Location.PublicRef")]

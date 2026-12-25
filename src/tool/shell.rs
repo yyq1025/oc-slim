@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
+use super::output::Room;
 use super::{Call, Failure, Output, Tool, fields};
 use crate::id;
 use crate::job::Job;
@@ -94,6 +95,7 @@ impl Tool for Shell {
                 command: command.clone(),
                 cwd: folder.path,
                 shell: turn.shell(),
+                room: turn.room(),
                 folder: engine.paths.data.join("shell").join(&turn.project.id),
                 location: turn.log.location.clone(),
                 metadata,
@@ -189,7 +191,7 @@ fn seconds(info: &Info) -> f64 {
 
 /// What a script gets when a command is over. `limit` is the time that was too short for it.
 async fn ended(command: &str, info: &Info, limit: Option<Duration>) -> Result<Output, Failure> {
-    let (mut output, mut truncated) = capture(&info.file).await;
+    let (mut output, mut truncated) = capture(info).await;
     let place = info.file.to_string_lossy();
     if let Some(limit) = limit {
         let line = command.trim().split('\n').next().unwrap_or_default();
@@ -209,7 +211,7 @@ async fn ended(command: &str, info: &Info, limit: Option<Duration>) -> Result<Ou
     }
     if truncated {
         // A script can work through more than a model can read.
-        (output, truncated) = capture_up_to(&info.file, SCRIPT_BYTES, usize::MAX).await;
+        (output, truncated) = capture_up_to(&info.file, Room { bytes: SCRIPT_BYTES, lines: usize::MAX }).await;
     }
     let mut value = fields(json!({"exitCode": info.exit}));
     value.extend(info.signal.map(|signal| ("signal".to_owned(), signal.into())));
@@ -259,7 +261,7 @@ async fn interrupted(call: &Call<'_>, info: Info) -> Failure {
     let still = if info.status == Status::Running { "; it is still being stopped" } else { "" };
     let state = if call.in_script { "cancelled" } else { "completed" };
     let stopped = format!("Command interrupted by the user (shell ID: {}){still}.", info.id);
-    let (shown, truncated) = capture(&info.file).await;
+    let (shown, truncated) = capture(&info).await;
     let (shown, notice) = match (shown.as_str(), truncated) {
         (_, true) => (shown, stopped),
         ("", false) => (shown, format!("[no output; output file: {}]\n\n{stopped}", info.file.display())),

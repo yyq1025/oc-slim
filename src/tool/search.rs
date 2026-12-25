@@ -17,7 +17,6 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
-use super::output::MAX_BYTES;
 use super::{Call, Failure, Output, Tool, given};
 use crate::permission::Wish;
 use crate::project::relative;
@@ -217,7 +216,7 @@ impl Tool for Grep {
         .await?;
         let truncated = found.len() > limit;
         found.truncate(limit);
-        let (text, truncated) = show(&found, truncated);
+        let (text, truncated) = show(&found, truncated, call.turn.room().bytes);
         let here = Path::new(call.turn.here());
         let value = |one: &Match| {
             let submatch =
@@ -280,12 +279,12 @@ fn excerpt(line: &str, first: usize) -> String {
     format!("{before}{shown}{after}")
 }
 
-fn show(found: &[Match], truncated: bool) -> (String, bool) {
+fn show(found: &[Match], truncated: bool, most: usize) -> (String, bool) {
     if found.is_empty() {
         return ("No matches found".to_owned(), truncated);
     }
     let mut text = format!("Found {} matches", found.len());
-    let room = MAX_BYTES - cut_note(found.len()).len() - 2;
+    let room = most.saturating_sub(cut_note(found.len()).len() + 2);
     let mut file: Option<&Path> = None;
     let mut shown = 0;
     for one in found {

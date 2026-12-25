@@ -516,6 +516,19 @@ pub fn add(db: &Connection, session: &str, id: &str, kind: &str, seq: i64, now: 
     Ok(())
 }
 
+/// Whether nothing is still being added to it.
+pub fn is_settled(message: &Value) -> bool {
+    match message["type"].as_str() {
+        Some("assistant") => message.pointer("/time/completed").is_some(),
+        Some("shell" | "compaction") => message["status"] != "running",
+        _ => true,
+    }
+}
+
+pub fn exists(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM session_message WHERE id = ?1")?.exists([id])?)
+}
+
 /// The answer `id`, without its parts.
 pub fn assistant(db: &Connection, id: &str) -> Result<Option<Assistant>> {
     let data: Option<Value> = first(db, "SELECT data FROM session_message WHERE id = ?1 AND type = 'assistant'", id)?;

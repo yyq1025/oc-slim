@@ -24,13 +24,12 @@ use settings::Settings;
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Entry {
     Document {
-        path: PathBuf,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
         info: Box<Settings>,
     },
     /// A folder that may also hold agents, commands and skills.
-    Directory {
-        path: PathBuf,
-    },
+    Directory { path: PathBuf },
 }
 
 pub struct Config {

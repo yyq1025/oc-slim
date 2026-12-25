@@ -12,6 +12,8 @@ use serde_json::Value;
 use super::{Entry, Settings};
 use crate::git::real;
 use crate::paths::Paths;
+use crate::project::GLOBAL;
+use crate::switches::Switches;
 
 pub const NAMES: [&str; 2] = ["opencode.json", "opencode.jsonc"];
 const HIDDEN: &str = ".opencode";
@@ -46,17 +48,26 @@ pub struct Files {
     home: PathBuf,
     /// The user's folder.
     global: PathBuf,
+    switches: Switches,
+    /// The folder of the session. Settings that are given directly mean their paths from there.
+    here: PathBuf,
     /// Files next to the code, from the top folder down.
     direct: Vec<PathBuf>,
-    /// `.opencode` folders, from the top folder down, and last the user's own folder for this project.
+    /// `.opencode` folders, from the top folder down.
     hidden: Vec<PathBuf>,
+    /// The user's own folder for this project.
+    own: Option<PathBuf>,
 }
 
 impl Files {
     pub fn new(paths: &Paths, directory: &Path, project: &str) -> Self {
         let global = real(&paths.config);
         // The user's folder has its own settings and takes nothing from the folders above it.
-        let levels = if real(directory) == global { 1 } else { usize::MAX };
+        let levels = match paths.switches.project {
+            true if real(directory) == global => 1,
+            true => usize::MAX,
+            false => 0,
+        };
         let mut folders: Vec<_> = directory.ancestors().take(levels).collect();
         folders.reverse();
         // The user's files come first already.
@@ -67,19 +78,34 @@ impl Files {
             home: paths.home.clone(),
             global: paths.config.clone(),
             direct: direct.filter(|file| !own(file)).collect(),
-            hidden: hidden.filter(|folder| !own(folder)).chain([paths.config.join("project").join(project)]).collect(),
+            hidden: hidden.filter(|folder| !own(folder)).collect(),
+            own: (paths.switches.project && project != GLOBAL).then(|| paths.config.join("project").join(project)),
+            switches: paths.switches.clone(),
+            here: directory.to_owned(),
         }
     }
 
     /// Reads everything that is there and notes in `read` which files the result depends on.
     pub fn load(&self, read: &mut Vec<(PathBuf, Stamp)>) -> Vec<Entry> {
         let mut entries = self.folder(&self.global, read);
-        entries.extend(self.direct.iter().filter_map(|file| self.file(file, read)));
-        for folder in &self.hidden {
+        entries.extend(self.switches.file.iter().chain(&self.direct).filter_map(|file| self.file(file, read)));
+        let mut add = |entries: &mut Vec<_>, folder: &PathBuf| {
             read.push((folder.clone(), stamp(folder)));
             if folder.is_dir() {
                 entries.extend(self.folder(folder, read));
             }
+        };
+        self.hidden.iter().for_each(|folder| add(&mut entries, folder));
+        let above = self.switches.content.as_ref().and_then(|text| {
+            let place = self.here.join("OPENCODE_CONFIG_CONTENT");
+            settings(&self.fill_in(text, &place, &mut vec![]), &place)
+        });
+        let above = above.map(|info| Entry::Document { path: None, info });
+        entries.extend(above.clone());
+        if let Some(own) = self.own.as_ref().filter(|_| self.switches.is_wanted("project_overlay", &entries)) {
+            entries.truncate(entries.len() - usize::from(above.is_some()));
+            add(&mut entries, own);
+            entries.extend(above);
         }
         entries
     }
@@ -100,16 +126,8 @@ impl Files {
     fn file(&self, file: &Path, read: &mut Vec<(PathBuf, Stamp)>) -> Option<Entry> {
         read.push((file.to_owned(), stamp(file)));
         let text = fs::read_to_string(file).ok()?;
-        match parse(&self.fill_in(&text, file, read)) {
-            Ok(value @ Value::Object(_)) => {
-                let info = Box::new(Settings::read(value).ok()?);
-                Some(Entry::Document { path: file.to_owned(), info })
-            }
-            broken => {
-                tracing::warn!(file = %file.display(), error = ?broken.err(), "left out a broken settings file");
-                None
-            }
-        }
+        let info = settings(&self.fill_in(&text, file, read), file)?;
+        Some(Entry::Document { path: Some(file.to_owned()), info })
     }
 
     /// Puts in the values of `{env:NAME}` and `{file:path}`. What does not exist becomes empty.
@@ -135,6 +153,16 @@ impl Files {
             return raw;
         }
         files(&ENV.replace_all(text, |found: &Captures| quoted(&value(&found[1]))))
+    }
+}
+
+fn settings(text: &str, source: &Path) -> Option<Box<Settings>> {
+    match parse(text) {
+        Ok(value @ Value::Object(_)) => Settings::read(value).ok().map(Box::new),
+        broken => {
+            tracing::warn!(source = %source.display(), error = ?broken.err(), "left out broken settings");
+            None
+        }
     }
 }
 

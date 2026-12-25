@@ -37,6 +37,9 @@ pub struct Chosen {
     /// The account that pays, unless the key comes from somewhere else.
     pub account: Option<String>,
     pub name: String,
+    pub family: Option<String>,
+    /// It changes files with patches instead of single edits.
+    pub patches: bool,
     pub handle: ai::Model,
     pub http: ai::HttpOptions,
     pub capabilities: Capabilities,
@@ -85,6 +88,12 @@ impl Chosen {
     /// This model as a reader of a conversation.
     pub fn reader(&self) -> Reader {
         Reader::Model { model: self.reference.clone(), account: self.account.clone() }
+    }
+
+    /// How much the model may write, as a request says it. OpenAI is not told, because it takes that from the budget of
+    /// tokens for a minute.
+    pub fn told(&self, most: u64) -> Option<u64> {
+        (self.reference.provider != "openai").then_some(most)
     }
 
     /// How much the model can write at most.

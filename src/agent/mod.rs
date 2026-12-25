@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::config::Entry;
 use crate::config::settings::{self, Mode, Request};
+use crate::permission::PATHS;
 use crate::session::{Effect, Model, Rule};
 pub use file::FOLDERS;
 
@@ -218,18 +219,17 @@ pub fn all(entries: &[Entry], home: &Path) -> IndexMap<String, Agent> {
         })
         .collect();
     let own = |agent: &settings::Agent| agent.permissions.clone().unwrap_or_default();
-    for (id, _) in &changes {
-        agents.entry(id.clone()).or_insert_with(|| make(id, id, Mode::Primary, None, None, vec![]));
-    }
+    let general: Vec<Rule> = general.into_iter().map(|rule| at_home(rule, home)).collect();
     for agent in agents.values_mut() {
-        agent.permissions = agent.permissions.iter().chain(&general).cloned().map(|rule| at_home(rule, home)).collect();
+        agent.permissions = agent.permissions.iter().chain(&general).cloned().collect();
     }
     for (id, change) in &changes {
         if change.disabled == Some(true) {
             agents.shift_remove(id);
             continue;
         }
-        let Some(agent) = agents.get_mut(id) else { continue };
+        let new = || make(id, id, Mode::Primary, None, None, general.clone());
+        let agent = agents.entry(id.clone()).or_insert_with(new);
         if let Some(choice) = &change.model {
             let (id, provider) = (choice.model.clone(), choice.provider.clone());
             agent.model = Some(Model { id, provider, variant: choice.variant.clone() });
@@ -248,12 +248,17 @@ pub fn all(entries: &[Entry], home: &Path) -> IndexMap<String, Agent> {
         let rules = own(change).into_iter().map(|rule| at_home(rule, home));
         agent.permissions = agent.permissions.iter().cloned().chain(rules).collect();
     }
+    // The one that is used if nobody chooses comes first.
+    if let Some(index) = default(entries, &agents).and_then(|agent| agents.get_index_of(&agent.id)) {
+        agents.move_index(index, 0);
+    }
     agents
 }
 
-/// Rules may name the home folder as `~`.
+/// Rules about paths may name the home folder as `~` or `$HOME`. In a command that is only text.
 fn at_home(rule: Rule, home: &Path) -> Rule {
-    let resource = match rule.resource.strip_prefix('~') {
+    let rest = rule.resource.strip_prefix('~').or_else(|| rule.resource.strip_prefix("$HOME"));
+    let resource = match rest.filter(|_| PATHS.contains(&&*rule.action)) {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home.display()),
         _ => rule.resource,
     };

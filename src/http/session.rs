@@ -9,7 +9,7 @@ use super::input::{self, Id, Query};
 use crate::error::{Error, Result};
 use crate::project::Location;
 use crate::session::list::millis;
-use crate::session::{AgentId, Filter, Model, New, Page, Paging, Update, stats};
+use crate::session::{AgentId, Filter, Import, Model, New, Page, Paging, Update, stats};
 
 pub async fn list(
     State(app): super::State,
@@ -21,6 +21,11 @@ pub async fn list(
 
 pub async fn create(State(app): super::State, input::Json(new): input::Json<New>) -> Result<Json<Value>> {
     let session = app.sessions.create(new, Location::new(&app.here)).await?;
+    Ok(Json(json!({"data": session})))
+}
+
+pub async fn import(State(app): super::State, input::Json(import): input::Json<Import>) -> Result<Json<Value>> {
+    let session = app.sessions.import(import, Location::new(&app.here)).await?;
     Ok(Json(json!({"data": session})))
 }
 

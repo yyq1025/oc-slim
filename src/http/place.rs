@@ -222,6 +222,7 @@ pub async fn start_shell(
         command: start.command,
         cwd: Location::new(Path::new(&location.directory).join(cwd)).directory.into(),
         shell: crate::run::shell_of(&entries),
+        room: crate::tool::output::Room::of(&entries),
         folder: app.engine.paths.data.join("shell").join(&project.id),
         location: location.clone(),
         base: session.and_then(|session| app.engine.environment(session)),

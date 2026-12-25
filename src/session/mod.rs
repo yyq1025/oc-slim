@@ -2,6 +2,7 @@
 
 pub mod change;
 mod fork;
+mod import;
 pub mod inbox;
 pub mod instruction;
 pub mod list;
@@ -28,6 +29,7 @@ use crate::snapshot::FileDiff;
 pub use change::Change;
 use change::{Created, record};
 pub use fork::boundary;
+pub use import::Import;
 pub use list::{Filter, Page, Paging};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -227,12 +229,14 @@ pub struct Update {
 
 pub struct Sessions {
     db: Database,
+    /// Noted in every new session.
+    version: &'static str,
     pub projects: Arc<Projects>,
 }
 
 impl Sessions {
-    pub fn new(db: Database, projects: Arc<Projects>) -> Self {
-        Self { db, projects }
+    pub fn new(db: Database, version: &'static str, projects: Arc<Projects>) -> Self {
+        Self { db, version, projects }
     }
 
     /// Makes a session in `new.location`, or in `here` when none is given. With an ID that is already taken it returns
@@ -262,8 +266,8 @@ impl Sessions {
             parent.map_or((None, None), |parent| (Some((parent.metadata, parent.permissions)), Some(parent.id)));
         let (metadata, permissions) = inherited.unwrap_or_default();
         let created = Created {
-            slug: petname::petname(2, "-").unwrap_or_default(),
-            version: env!("CARGO_PKG_VERSION"),
+            slug: slug(),
+            version: self.version,
             subpath: relative(&project.directory, Path::new(&location.directory)),
             project: project.id,
             parent,
@@ -385,6 +389,11 @@ impl Sessions {
     pub async fn list(&self, filter: Filter, paging: Paging) -> Result<Page> {
         self.db.read(move |db| list::list(db, filter, paging)).await
     }
+}
+
+/// A name for a session that is easy to say.
+fn slug() -> String {
+    petname::petname(2, "-").unwrap_or_default()
 }
 
 fn children(db: &Connection, id: &str) -> Result<Vec<String>> {

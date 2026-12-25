@@ -73,7 +73,7 @@ pub fn model(turn: &Turn) -> Result<Chosen, End> {
 
 pub async fn run(turn: &Turn, number: u32, nudges: &mut Nudges) -> Result<Outcome, End> {
     let model = model(turn)?;
-    let tools = turn.engine.definitions(turn);
+    let tools = turn.engine.definitions(turn, &model);
     let last = turn.agent.steps.is_some_and(|steps| number >= steps);
     let mut patience = Patience::default();
     let mut message = None;

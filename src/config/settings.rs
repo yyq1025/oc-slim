@@ -44,7 +44,7 @@ pub struct Settings {
     formatter: Option<Value>,
     lsp: Option<Value>,
     media: Option<Value>,
-    tool_output: Option<Value>,
+    pub tool_output: Option<Value>,
     pub mcp: Option<Value>,
     #[serde(deserialize_with = "fitting")]
     pub compaction: Option<Compaction>,

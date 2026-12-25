@@ -339,13 +339,13 @@ impl Work<'_> {
             model.room(size, 0).max(model.room(plain, 0).min(MIN_OUTPUT))
         };
         let mut size = Estimate { guessed: size.guessed + estimate::text(prompt), ..size };
-        request.max_tokens = Some(most(size));
+        request.max_tokens = model.told(most(size));
         let text = self.ask(request.clone()).await?;
         if is_filled(&text) {
             return Ok(text);
         }
         size.guessed += estimate::text(NUDGE);
-        request.max_tokens = Some(most(size));
+        request.max_tokens = model.told(most(size));
         request.messages.push(ai::Message::user(NUDGE));
         let text = self.ask(request).await?;
         if is_filled(&text) {

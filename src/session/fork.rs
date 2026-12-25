@@ -18,7 +18,7 @@ pub(super) fn apply(
     entries: &[Entry],
 ) -> Result<()> {
     let new = line.session;
-    let slug = petname::petname(2, "-").unwrap_or_default();
+    let slug = super::slug();
     db.execute(
         "INSERT INTO session_v2 (id, fork_session_id, fork_boundary, project_id, workspace_id, slug, directory, path,
                                  title, agent, model, metadata, permission, version, time_created, time_updated)

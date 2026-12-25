@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 
 use crate::error::Result;
 use crate::event::{Bus, Durable, Event};
@@ -103,6 +103,13 @@ impl Write<'_> {
             [aggregate],
             |row| row.get(0),
         )?)
+    }
+
+    /// Leaves out the next `count` numbers.
+    pub fn skip(&self, aggregate: &str, count: usize) -> Result<()> {
+        let query = "UPDATE event_sequence SET seq = seq + ?2 WHERE aggregate_id = ?1";
+        self.transaction.execute(query, params![aggregate, count as i64])?;
+        Ok(())
     }
 
     /// Gives `event` the next number in the history of `aggregate` and returns the number.

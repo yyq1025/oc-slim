@@ -4,7 +4,6 @@
 //! changes later is told in the conversation.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use indexmap::IndexMap;
 use rusqlite::{Connection, params};
@@ -13,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use super::guides::{self, Guide};
 use super::{Log, Turn};
-use crate::config::Entry;
 use crate::db::Write;
 use crate::error::Result;
 use crate::mcp;
@@ -24,10 +23,6 @@ use crate::session::message::{self, Message, Reader};
 use crate::session::{Change, Effect};
 use crate::tool::mcp::{LIST, READ};
 use crate::{skill, sort};
-
-/// Larger files are certainly not instructions.
-const MAX_FILE: u64 = 512 * 1024;
-const NAMES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 
 const CODE_MODE: &str = "core/codemode";
 const SERVERS: &str = "core/mcp-guidance";
@@ -41,12 +36,6 @@ const AGENT: &str = "core/agent";
 const ORDER: [&str; 8] = [CODE_MODE, SERVERS, SKILLS, FILES, DATE, ENVIRONMENT, TEMPORARY, AGENT];
 /// What a client adds to a session comes last.
 const ADDED: &str = "api/";
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct File {
-    path: String,
-    content: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Skill {
@@ -114,7 +103,7 @@ struct Role {
 pub type Parts = IndexMap<String, Value>;
 
 /// Every part as it is right now.
-pub fn read(turn: &Turn) -> Result<Parts> {
+pub async fn read(turn: &Turn) -> Result<Parts> {
     let mut parts = Parts::new();
     let scripted = turn.offered.iter().filter(|tool| !tool.direct);
     let mut spaces: BTreeMap<_, _> = scripted.map(|tool| (tool.namespace(), String::new())).collect();
@@ -146,7 +135,7 @@ pub fn read(turn: &Turn) -> Result<Parts> {
     if !skills.is_empty() {
         parts.insert(SKILLS.to_owned(), serde_json::to_value(skills)?);
     }
-    let files = files(turn);
+    let files = guides::all(turn).await;
     if !files.is_empty() {
         parts.insert(FILES.to_owned(), serde_json::to_value(files)?);
     }
@@ -173,45 +162,8 @@ pub fn read(turn: &Turn) -> Result<Parts> {
     Ok(parts)
 }
 
-/// The user's own instructions, and those of the project from the working folder upwards.
-fn files(turn: &Turn) -> Vec<File> {
-    let paths = &turn.engine.paths;
-    let global = [paths.config.join("AGENTS.md"), paths.home.join(".claude/CLAUDE.md")];
-    let mut files: Vec<File> = global.iter().find_map(|path| file(path)).into_iter().collect();
-    let here = crate::git::real(Path::new(&turn.log.location.directory));
-    let project = crate::git::real(&turn.project.directory);
-    if here.starts_with(&project) {
-        let top = if here.starts_with(&paths.home) { &paths.home } else { &project };
-        for folder in here.ancestors().take_while(|folder| folder.starts_with(top)) {
-            files.extend(NAMES.iter().find_map(|name| file(&folder.join(name))));
-        }
-    }
-    let named = turn.entries.iter().filter_map(|entry| match entry {
-        Entry::Document { info, .. } => info.instructions.as_ref(),
-        Entry::Directory { .. } => None,
-    });
-    for name in named.flatten() {
-        let path = match name.strip_prefix("~/") {
-            Some(rest) => paths.home.join(rest),
-            None => here.join(name),
-        };
-        if !files.iter().any(|known| Path::new(&known.path) == path) {
-            files.extend(file(&path));
-        }
-    }
-    files
-}
-
-fn file(path: &Path) -> Option<File> {
-    if !path.metadata().is_ok_and(|info| info.is_file() && info.len() <= MAX_FILE) {
-        return None;
-    }
-    let content = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
-    Some(File { path: path.to_string_lossy().into_owned(), content })
-}
-
-fn list(files: &[File]) -> String {
-    let one = |file: &File| format!("Instructions from: {}\n{}", file.path, file.content);
+fn list(files: &[Guide]) -> String {
+    let one = |file: &Guide| format!("Instructions from: {}\n{}", file.path, file.content);
     files.iter().map(one).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -250,7 +202,7 @@ fn initial(key: &str, value: &Value) -> Result<String> {
                 entries(&skills),
             )
         }
-        FILES => list(&serde_json::from_value::<Vec<File>>(value.clone())?),
+        FILES => list(&serde_json::from_value::<Vec<Guide>>(value.clone())?),
         DATE => format!("Today's date: {}", text(value)),
         ENVIRONMENT => {
             format!("Here is some useful information about the environment you are running in:\n{}", text(value))
@@ -292,7 +244,7 @@ fn changed(key: &str, old: Option<&Value>, new: Option<&Value>) -> Result<Option
         SERVERS => Some(list_changed::<Server>(old, new, &ABOUT_SERVERS)?),
         SKILLS => Some(list_changed::<Skill>(old, new, &ABOUT_SKILLS)?),
         FILES => {
-            files_changed(&serde_json::from_value::<Vec<File>>(old.clone())?, serde_json::from_value(new.clone())?)
+            files_changed(&serde_json::from_value::<Vec<Guide>>(old.clone())?, serde_json::from_value(new.clone())?)
         }
         DATE => Some(format!("Today's date is now: {}", text(new))),
         ENVIRONMENT => Some(format!("The environment you are running in is now:\n{}", text(new))),
@@ -380,8 +332,8 @@ fn spaces_changed(old: &Value, new: &Value) -> Result<String> {
     Ok(if change.len() < whole.len() { change } else { whole })
 }
 
-fn files_changed(old: &[File], new: Vec<File>) -> Option<String> {
-    let find = |files: &[File], path: &str| files.iter().find(|file| file.path == path).cloned();
+fn files_changed(old: &[Guide], new: Vec<Guide>) -> Option<String> {
+    let find = |files: &[Guide], path: &str| files.iter().find(|file| file.path == path).cloned();
     let gone = old.iter().filter(|file| find(&new, &file.path).is_none());
     let mut parts: Vec<_> = gone.map(|file| format!("The instructions from {} no longer apply.", file.path)).collect();
     let (known, added): (Vec<_>, Vec<_>) = new.iter().partition(|file| find(old, &file.path).is_some());
@@ -525,7 +477,7 @@ mod tests {
 
     #[test]
     fn small_changes_are_told_as_a_diff() {
-        let file = |content: String| File { path: "/a".to_owned(), content };
+        let file = |content: String| Guide { path: "/a".to_owned(), content };
         let long = "line\n".repeat(40);
         let text = files_changed(&[file(long.clone())], vec![file(format!("{long}more\n"))]).unwrap();
         assert!(text.starts_with("The instructions from /a changed.") && text.contains("+more"));

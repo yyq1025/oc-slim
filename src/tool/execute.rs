@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::web::site;
-use super::{Call, Failure, INTERRUPTED, Output, Target, Tool, patch};
+use super::{Call, Failure, INTERRUPTED, Output, Target, Tool, diff};
 use crate::permission::{Refusal, Wish};
 use crate::script::book::{Book, Status};
 use crate::script::report::report;
@@ -186,7 +186,7 @@ fn changes(tool: &str, input: &Value, content: &[Content], files: Option<&Value>
                 // How much changed is not known any more.
                 return vec![json!({"file": name, "status": "modified"})];
             }
-            let mut file = patch::diff(name, "", input["content"].as_str().unwrap_or_default());
+            let mut file = diff::of(name, "", input["content"].as_str().unwrap_or_default());
             file["status"] = "added".into();
             vec![file]
         }

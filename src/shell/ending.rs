@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::Info;
 use crate::session::message::Native;
-use crate::tool::output::{MAX_BYTES, MAX_LINES, ends};
+use crate::tool::output::{Room, ends};
 
 pub struct Ending {
     /// What the command printed, or its start and end if that is a lot.
@@ -23,7 +23,7 @@ pub struct Ending {
 impl Ending {
     /// `limit` is the time after which the command was stopped, if that is why it ended.
     pub async fn read(info: &Info, limit: Option<Duration>) -> Self {
-        let (shown, truncated) = capture(&info.file).await;
+        let (shown, truncated) = capture(info).await;
         let notice = match (limit, info.exit) {
             (Some(limit), _) => Some(format!(
                 "Command timed out after {} seconds. If it needs longer and isn't waiting for input, rerun with a \
@@ -88,25 +88,25 @@ fn code(info: &Info) -> String {
 }
 
 /// What a command printed, or its start and end if that is a lot.
-pub async fn capture(file: &Path) -> (String, bool) {
-    capture_up_to(file, MAX_BYTES, MAX_LINES).await
+pub async fn capture(info: &Info) -> (String, bool) {
+    capture_up_to(&info.file, info.room).await
 }
 
 /// The same with more room or less.
-pub async fn capture_up_to(file: &Path, bytes: usize, lines: usize) -> (String, bool) {
+pub async fn capture_up_to(file: &Path, room: Room) -> (String, bool) {
     let path = file.to_owned();
-    let read = tokio::task::spawn_blocking(move || read_ends(&path, bytes, lines)).await;
+    let read = tokio::task::spawn_blocking(move || read_ends(&path, room)).await;
     match read {
         Ok(Ok(found)) => found,
         _ => ("Shell command output is no longer available.".to_owned(), false),
     }
 }
 
-fn read_ends(path: &Path, max_bytes: usize, max_lines: usize) -> std::io::Result<(String, bool)> {
+fn read_ends(path: &Path, room: Room) -> std::io::Result<(String, bool)> {
     use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
-    let edge = max_bytes as u64;
+    let edge = room.bytes as u64;
     let mut head = vec![];
     file.by_ref().take(edge + 4).read_to_end(&mut head)?;
     let mut lines = 0;
@@ -122,13 +122,13 @@ fn read_ends(path: &Path, max_bytes: usize, max_lines: usize) -> std::io::Result
         input.consume(used);
     }
     lines += usize::from(last != b'\n');
-    if size <= edge && lines <= max_lines {
+    if size <= edge && lines <= room.lines {
         return Ok((String::from_utf8_lossy(&head).into_owned(), false));
     }
     let from = size.saturating_sub(edge + 4);
     file.seek(SeekFrom::Start(from))?;
     let mut tail = vec![];
     file.take(size - from).read_to_end(&mut tail)?;
-    let ends = ends(&head, &tail, from as usize, size as usize, max_bytes, max_lines);
+    let ends = ends(&head, &tail, from as usize, size as usize, room);
     Ok((ends.show(Some(lines), &format!("full output saved to {}", path.display())), true))
 }

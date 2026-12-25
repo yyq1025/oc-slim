@@ -9,20 +9,26 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::files::{Kind, Target, outside};
-use super::{Call, Failure, Output, Tool, patch};
+use super::{Call, Failure, Output, Tool, diff};
 use crate::agent;
 use crate::lock::Locks;
 use crate::permission::{Refusal, Wish};
 
-const BOM: char = '\u{feff}';
+pub(super) const BOM: char = '\u{feff}';
 /// How many lines are shown when the text to replace is not in the file, and how much of each.
 const HINT_LINES: usize = 12;
 const HINT_WIDTH: usize = 200;
+pub(super) const NOT_UTF8: &str = "file is not valid UTF-8. It was left unchanged because rewriting it as text would replace every byte that is not \
+     UTF-8 with U+FFFD; change it with a tool that preserves its bytes, or convert it to UTF-8 first";
 
 async fn approve(call: &Call<'_>, tool: &str, target: &Target, diff: Option<Value>) -> Result<(), Failure> {
     let metadata = diff.map(|diff| json!({"files": [diff]}));
     let (resources, save) = (vec![target.name.clone()], vec!["*".to_owned()]);
-    let wish = Wish { action: "edit", resources, save, metadata };
+    allow(call, tool, Wish { action: "edit", resources, save, metadata }).await
+}
+
+/// Asks whether files may be changed.
+pub(super) async fn allow(call: &Call<'_>, tool: &str, wish: Wish<'_>) -> Result<(), Failure> {
     let turn = call.turn;
     match turn.engine.permissions.ask(&call.asker, wish).await? {
         Err(Refusal::Forbidden(_)) if turn.agent.id == agent::PLAN => {
@@ -34,7 +40,7 @@ async fn approve(call: &Call<'_>, tool: &str, target: &Target, diff: Option<Valu
     }
 }
 
-async fn save(path: &Path, bom: bool, text: &str) -> std::io::Result<()> {
+pub(super) async fn save(path: &Path, bom: bool, text: &str) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         tokio::fs::create_dir_all(folder).await?;
     }
@@ -70,13 +76,8 @@ impl Tool for Write {
         let old = before.as_deref().map(String::from_utf8_lossy).unwrap_or_default();
         let had_bom = old.starts_with(BOM);
         let new = content.strip_prefix(BOM).unwrap_or(&content);
-        approve(
-            call,
-            self.name(),
-            &target,
-            Some(patch::diff(&target.name, old.strip_prefix(BOM).unwrap_or(&old), new)),
-        )
-        .await?;
+        approve(call, self.name(), &target, Some(diff::of(&target.name, old.strip_prefix(BOM).unwrap_or(&old), new)))
+            .await?;
         let saved = save(&target.path, had_bom || content.starts_with(BOM), new).await;
         saved.map_err(|_| Failure::new(format!("Unable to write {path}")))?;
         let done = if before.is_some() { "Wrote" } else { "Created" };
@@ -126,11 +127,7 @@ impl Tool for Edit {
             })
         })?;
         let Ok(text) = String::from_utf8(bytes) else {
-            return Err(Failure::new(format!(
-                "Unable to edit {path}: file is not valid UTF-8. It was left unchanged because rewriting it as text \
-                 would replace every byte that is not UTF-8 with U+FFFD; change it with a tool that preserves its \
-                 bytes, or convert it to UTF-8 first"
-            )));
+            return Err(Failure::new(format!("Unable to edit {path}: {NOT_UTF8}")));
         };
         let source = text.strip_prefix(BOM).unwrap_or(&text);
         let only_endings = old.replace('\r', "") == new.replace('\r', "");
@@ -150,7 +147,7 @@ impl Tool for Edit {
         changed.push_str(&source[done..]);
 
         let clear = count == 1 || (all && count > 0);
-        let diff = clear.then(|| patch::diff(&target.name, source, &changed));
+        let diff = clear.then(|| diff::of(&target.name, source, &changed));
         approve(call, self.name(), &target, diff.clone()).await?;
         let refusal = if count == 0 {
             let hint = if call.may("read", &target.name).await { hint(source, &old, &new) } else { None };
@@ -187,7 +184,7 @@ impl Tool for Edit {
 type Place = std::ops::Range<usize>;
 
 /// Quotes, dashes and spaces the way a keyboard types them.
-fn typed(c: char) -> char {
+pub(super) fn typed(c: char) -> char {
     match c {
         '‘' | '’' | '‚' | '‛' => '\'',
         '“' | '”' | '„' | '‟' => '"',

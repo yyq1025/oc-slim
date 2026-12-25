@@ -32,6 +32,7 @@ mod shell;
 mod skill;
 mod snapshot;
 mod sort;
+mod switches;
 mod terminal;
 mod tool;
 mod vcs;
@@ -158,7 +159,7 @@ async fn main() -> Result<()> {
     let watcher = Watcher::new()?;
     let config = Config::new(paths.clone(), projects.clone(), bus.clone(), watcher.clone())?;
     let lists = Lists::new(paths.clone(), bus.clone(), config.clone(), watcher);
-    let sessions = Arc::new(Sessions::new(db.clone(), projects));
+    let sessions = Arc::new(Sessions::new(db.clone(), identity.version(), projects));
     let accounts = Arc::new(Store::open(db.clone()).await?);
     let search = Search::new(client().build()?, db.clone(), accounts.clone());
     let models = Arc::new(Models::new(&paths, db.clone(), bus.clone(), accounts, client().build()?));

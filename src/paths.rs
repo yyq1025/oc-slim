@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use etcetera::base_strategy::{BaseStrategy, Xdg};
 
+use crate::switches::Switches;
+
 /// The version of opencode whose files, database and interface this program knows.
 pub const OPENCODE: &str = "2.6.7";
 
@@ -49,12 +51,13 @@ pub struct Paths {
     /// Tells this program where its server is.
     pub entry: PathBuf,
     pub tmp: PathBuf,
+    pub switches: Switches,
 }
 
 impl Paths {
     pub fn from_env(identity: Identity) -> Result<Self> {
         let (app, xdg) = (identity.app(), Xdg::new()?);
-        let setting = |name| match identity {
+        let setting = |name: &str| match identity {
             Identity::Own => setting(name),
             Identity::Opencode => variable(&format!("OPENCODE_{name}")),
         };
@@ -70,6 +73,7 @@ impl Paths {
             registration: state.join("opencode").join("service.json"),
             entry: state.join(APP).join("service.json"),
             tmp: env::temp_dir().join(app),
+            switches: Switches::read(setting),
         })
     }
 }

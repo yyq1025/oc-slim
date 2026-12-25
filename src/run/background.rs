@@ -213,6 +213,7 @@ impl Engine {
             command: command.clone(),
             cwd: log.location.directory.clone().into(),
             shell: super::shell_of(&entries),
+            room: crate::tool::output::Room::of(&entries),
             folder: self.paths.data.join("shell").join(&project.id),
             location: log.location.clone(),
             metadata: serde_json::Map::from_iter([

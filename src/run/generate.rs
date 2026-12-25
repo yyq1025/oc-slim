@@ -39,13 +39,13 @@ impl Engine {
         };
         let turn = self.turn(&log, &self.shutdown).await.map_err(failed)?;
         let model = step::model(&turn).map_err(failed)?;
-        let (parts, id) = (instructions::read(&turn)?, log.session.clone());
+        let (parts, id) = (instructions::read(&turn).await?, log.session.clone());
         let reader = model.reader();
         let read = move |db: &_| instructions::preview(db, &id, &parts, &reader);
         let (system, update, mut history) = self.db.read(read).await?;
         history.extend(update.map(|text| (String::new(), Message::System { text })));
         history.push((String::new(), Message::User(Box::new(user))));
-        let mut request = request::build(&turn, &model, &self.definitions(&turn), &system, &history, false);
+        let mut request = request::build(&turn, &model, &self.definitions(&turn, &model), &system, &history, false);
         request.max_tokens = None;
 
         let mut patience = Patience::default();

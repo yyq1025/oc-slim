@@ -74,9 +74,10 @@ pub fn all(entries: &[Entry], paths: &Paths, here: &Path) -> IndexMap<String, Sk
 pub fn folders(entries: &[Entry], paths: &Paths, here: &Path) -> Vec<PathBuf> {
     // Skills for other agents work here as well.
     let mut folders = vec![];
-    for name in [".claude", ".agents"] {
+    for name in [".claude", ".agents"].into_iter().filter(|name| *name != ".claude" || paths.switches.claude_skills) {
         folders.push(paths.home.join(name).join("skills"));
-        let mut above: Vec<_> = here.ancestors().filter(|folder| *folder != paths.home).collect();
+        let levels = if paths.switches.project { usize::MAX } else { 0 };
+        let mut above: Vec<_> = here.ancestors().take(levels).filter(|folder| *folder != paths.home).collect();
         above.reverse();
         folders.extend(above.into_iter().map(|folder| folder.join(name).join("skills")));
     }

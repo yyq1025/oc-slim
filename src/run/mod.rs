@@ -9,7 +9,9 @@ mod compaction;
 mod estimate;
 mod fork;
 mod generate;
+mod guides;
 mod instructions;
+mod prompt;
 mod relocate;
 mod request;
 mod rewind;
@@ -44,7 +46,7 @@ use crate::id;
 use crate::job::{self, Jobs, Work};
 use crate::lock::Locks;
 use crate::mcp::{self, Offered, Servers};
-use crate::model::{Catalog, Models};
+use crate::model::{Catalog, Chosen, Models};
 use crate::paths::Paths;
 use crate::permission::{Permissions, judge, never};
 use crate::project::{Location, Project, Projects};
@@ -55,6 +57,7 @@ use crate::session::{self, Change, Effect, Rule, Session, Sessions};
 use crate::shell::Shells;
 use crate::snapshot::Snapshots;
 use crate::terminal::Terminals;
+use crate::tool::output::Room;
 use crate::tool::{Definition, Tools};
 use crate::websearch::{Choice, Search};
 use ahead::Ahead;
@@ -99,6 +102,8 @@ pub struct Engine {
     pub servers: Arc<Servers>,
     /// Fetches pages. It does not follow redirects by itself.
     pub web: reqwest::Client,
+    /// Instructions from the web.
+    pages: guides::Pages,
     /// The variables that commands of a session see instead of those of the server.
     environments: Mutex<HashMap<String, Vec<(String, String)>>>,
     client: ai::Client,
@@ -251,6 +256,7 @@ impl Engine {
             deleting: Mutex::default(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
+            pages: guides::Pages::default(),
             db,
             bus,
             paths,
@@ -385,7 +391,7 @@ impl Engine {
                 _ => {}
             }
             let turn = self.turn(&log, stop).await?;
-            let parts = instructions::read(&turn)?;
+            let parts = instructions::read(&turn).await?;
             let promote = log.clone();
             let deliver = self.db.write(move |write| {
                 instructions::update(write, &promote, &parts)?;
@@ -447,7 +453,7 @@ impl Engine {
         let read = async {
             let turn = self.turn(log, stop).await?;
             let model = step::model(&turn)?;
-            let (parts, session, reader) = (instructions::read(&turn)?, log.session.clone(), model.reader());
+            let (parts, session, reader) = (instructions::read(&turn).await?, log.session.clone(), model.reader());
             let read = self.db.read(move |db| instructions::preview(db, &session, &parts, &reader));
             let (system, _, history) = read.await?;
             Ok::<_, End>((turn, model, system, history))
@@ -459,7 +465,7 @@ impl Engine {
                 return Err(end);
             }
         };
-        let tools = self.definitions(&turn);
+        let tools = self.definitions(&turn, &model);
         let context = Context { turn: &turn, model: &model, tools: &tools, system: &system, history: &history };
         compaction::run(&context, cause).await
     }
@@ -728,15 +734,21 @@ impl Engine {
         self.servers.close().await;
     }
 
-    fn definitions(&self, turn: &Turn) -> Vec<Definition> {
+    fn definitions(&self, turn: &Turn, model: &Chosen) -> Vec<Definition> {
         let mut tools = self.tools.definitions(&turn.rules, &turn.shell());
         tools.extend(turn.offered.iter().filter(|tool| tool.direct).map(|tool| Definition {
             name: tool.name(),
             description: tool.tool.description.as_deref().unwrap_or_default().to_owned(),
             parameters: Value::Object((*tool.tool.input_schema).clone()),
+            freeform: None,
         }));
         tools.sort_by(|a, b| (a.name == "execute", &a.name).cmp(&(b.name == "execute", &b.name)));
-        tools.retain(|tool| turn.can_search || tool.name != "websearch");
+        tools.retain(|tool| match tool.name.as_str() {
+            "websearch" => turn.can_search,
+            "patch" => model.patches,
+            "edit" | "write" => !model.patches,
+            _ => true,
+        });
         let Some(tool) = tools.iter_mut().find(|tool| tool.name == "subagent") else { return tools };
         let mut agents: Vec<_> = agent::all(&turn.entries, &self.paths.home).into_values().collect();
         agents.retain(|agent| {
@@ -762,6 +774,11 @@ impl Turn {
     /// The shell for commands.
     pub fn shell(&self) -> std::path::PathBuf {
         shell_of(&self.entries)
+    }
+
+    /// How much of an output the model gets.
+    pub fn room(&self) -> Room {
+        Room::of(&self.entries)
     }
 
     /// A setting that may still change its name or go away.

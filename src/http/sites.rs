@@ -84,7 +84,7 @@ fn is_known(origin: &str, host: Option<&str>) -> bool {
         "tauri" => name == "localhost",
         "http" if matches!(name, "localhost" | "127.0.0.1") => true,
         "http" | "https" if name == "tauri.localhost" => true,
-        "https" if name.ends_with(".opencode.ai") => true,
+        "https" if port.is_empty() && (name == "opencode.ai" || name.ends_with(".opencode.ai")) => true,
         "http" | "https" => host.is_some_and(|host| host.eq_ignore_ascii_case(&format!("{name}{port}"))),
         _ => false,
     }
@@ -96,11 +96,22 @@ mod tests {
 
     #[test]
     fn known_sites() {
-        for origin in ["http://localhost:3000", "http://127.0.0.1", "tauri://localhost", "https://app.opencode.ai"] {
+        for origin in [
+            "http://localhost:3000",
+            "http://127.0.0.1",
+            "tauri://localhost",
+            "https://app.opencode.ai",
+            "https://opencode.ai",
+        ] {
             assert!(is_known(origin, None), "{origin}");
         }
-        for origin in ["https://example.com", "http://localhost.example.com", "https://opencode.ai.example.com", "null"]
-        {
+        for origin in [
+            "https://example.com",
+            "http://localhost.example.com",
+            "https://opencode.ai.example.com",
+            "https://notopencode.ai",
+            "null",
+        ] {
             assert!(!is_known(origin, Some("127.0.0.1:4096")), "{origin}");
         }
         assert!(is_known("https://my.server:8443", Some("my.server:8443")));

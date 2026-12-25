@@ -1,6 +1,7 @@
 //! The tools of the agent. Each one checks its input, asks for approval and then acts.
 
 mod check;
+mod diff;
 mod execute;
 pub mod files;
 pub mod mcp;
@@ -58,6 +59,9 @@ pub struct Definition {
     pub name: String,
     pub description: String,
     pub parameters: Value,
+    /// The model may write the only argument as plain text in this form, if it knows how.
+    #[serde(default)]
+    pub freeform: Option<opencode_ai::Freeform>,
 }
 
 #[derive(Debug, Default)]
@@ -257,7 +261,8 @@ impl Tools {
         let locks = Arc::new(Locks::default());
         let tools: Vec<Box<dyn Tool>> = vec![
             Box::new(write::Edit { locks: locks.clone() }),
-            Box::new(write::Write { locks }),
+            Box::new(write::Write { locks: locks.clone() }),
+            Box::new(patch::Patch { locks }),
             Box::new(search::Glob),
             Box::new(search::Grep),
             Box::new(question::Question),
@@ -325,7 +330,7 @@ impl Tools {
             Ok(mut output) => {
                 // First, so that it is not cut when the result is long.
                 output.content.splice(0..0, note.map(Content::text));
-                Ok(self.limits.apply(output).await)
+                Ok(self.limits.apply(output, call.turn.room()).await)
             }
             Err(mut failure) => {
                 if let Some(note) = note {
@@ -334,6 +339,10 @@ impl Tools {
                 let mut metadata = std::mem::take(&mut *call.progress.lock().unwrap());
                 metadata.extend(failure.metadata);
                 failure.metadata = metadata;
+                let message = Output::text(std::mem::take(&mut failure.problem.message));
+                if let [Content::Text { text }] = &mut self.limits.apply(message, call.turn.room()).await.content[..] {
+                    failure.problem.message = std::mem::take(text);
+                }
                 Err(failure)
             }
         }
@@ -389,7 +398,7 @@ fn fields(value: Value) -> Native {
 
 /// The action that rules use for a tool.
 fn action(tool: &str) -> &str {
-    if tool == "write" { "edit" } else { tool }
+    if matches!(tool, "write" | "patch") { "edit" } else { tool }
 }
 
 /// Clears away old output, now and then every hour.
