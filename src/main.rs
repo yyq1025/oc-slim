@@ -113,8 +113,20 @@ struct Serve {
     resume: bool,
 }
 
+fn main() -> Result<()> {
+    // Otherwise glibc gives every few threads a heap of their own, and what one no longer needs is of no use to the others.
+    // With five long conversations that was a third of all memory. Has to come before the first thread.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[allow(unsafe_code)]
+    // SAFETY: only sets a number.
+    unsafe {
+        nix::libc::mallopt(nix::libc::M_ARENA_MAX, 2);
+    }
+    work()
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn work() -> Result<()> {
     let Options { as_opencode, force, task, rest } = Options::parse();
     let level = EnvFilter::try_from_env("OC_SLIM_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt().with_env_filter(level).with_writer(std::io::stderr).init();

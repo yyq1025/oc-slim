@@ -87,7 +87,8 @@ walkdir = "2.5"
 pauses = ["dep:fail-parallel"]
 
 [lints.rust]
-unsafe_code = "forbid"
+# Allowed in one place, for a setting of glibc.
+unsafe_code = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
