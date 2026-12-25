@@ -110,6 +110,13 @@ bun conformance/launch.ts      # opens its interface, stops, starts again after 
 bun conformance/memory.ts run-10-same
 ```
 
+`memory.py` compares with other agents, on Linux only: several sessions at once do the same work with a scripted model, and
+it adds up the memory of the server and everything it has started. `--long` has thirty turns for each session.
+
+```bash
+python3 conformance/memory.py --sessions 1,5,10 oc-slim=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
+```
+
 These need opencode 2.6.7, and work in folders of their own.
 
 `bun conformance/install.ts` tests `install.sh` with a download from this computer.
