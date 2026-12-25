@@ -4083,5 +4083,16 @@
     ]
    ]
   }
+ },
+ "a command that does not want to end with the server": {
+  "goesOn": false,
+  "waiting": 1
+ },
+ "logins of a tool server that say little": {
+  "no lifetime": "connected",
+  "no issuer": "connected",
+  "no lifetime and no issuer": "connected",
+  "nothing about the login server": "connected",
+  "no metadata": "connected"
  }
 }

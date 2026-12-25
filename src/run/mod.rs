@@ -23,7 +23,10 @@ mod title;
 mod turn_diff;
 mod turns;
 
+use futures_util::FutureExt;
+use futures_util::future::{join, join3};
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -38,7 +41,7 @@ use tokio_util::task::TaskTracker;
 use crate::agent::{self, Agent};
 use crate::config::{Config, Entry};
 use crate::db::{Database, Write};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, crash};
 use crate::event::Bus;
 use crate::form::Forms;
 use crate::git::Repository;
@@ -274,7 +277,9 @@ impl Engine {
         let head = move |db: &Connection, session: &str| Ok(inbox::next(db, session, reach)?.head().map(str::to_owned));
         let id = log.session.clone();
         let before = self.db.read(move |db| head(db, &id)).await?;
-        let end = match self.drain(&log, duty).await {
+        // A mistake of ours ends this work, but not the server.
+        let drained = AssertUnwindSafe(self.drain(&log, duty)).catch_unwind().await;
+        let end = match drained.unwrap_or_else(|_| Err(crash().into())) {
             Ok(()) => Change::Succeeded {},
             Err(End::Failed(error)) => {
                 pause::at("failed", session).await;
@@ -588,11 +593,15 @@ impl Engine {
     async fn resume(self: &Arc<Self>) -> Result<()> {
         let mut subagents = vec![];
         for left in self.db.read(job::left_behind).await? {
+            let id = left.id.clone();
             let Some(job) = left.subagent() else {
-                self.tell_of(left).await?;
+                if let Err(error) = self.tell_of(left).await {
+                    tracing::error!("cannot tell how {id} ended: {error:?}");
+                }
                 continue;
             };
-            if self.sessions.get(&job.id).await.is_err() || self.sessions.get(&job.session).await.is_err() {
+            let gone = |found: Result<_>| matches!(found, Err(Error::SessionNotFound(_)));
+            if gone(self.sessions.get(&job.id).await) || gone(self.sessions.get(&job.session).await) {
                 self.db.write(move |write| job.forget(write)).await?;
                 continue;
             }
@@ -610,33 +619,40 @@ impl Engine {
         let mut found = found.await?;
         found.sort_by_key(|(id, ..)| !subagents.contains(id));
         for (id, claimed, attempts) in found {
-            // Somebody waits for the result of a subagent, even if it was cut off before its first word.
-            let claimed = claimed || subagents.contains(&id);
-            if !claimed {
-                self.wake(&id);
-                continue;
+            // One that cannot be read must not keep the others from their work.
+            if let Err(error) = self.go_on(&id, claimed || subagents.contains(&id), attempts).await {
+                tracing::error!("cannot go on with {id}: {error:?}");
+                // The next server tries again.
+                self.jobs.drop(&id);
             }
-            let log = self.log(&id).await?;
-            if attempts >= MAX_RESUMES {
-                self.settle(&log).await?;
-                let bell = id.clone();
-                self.db.write(move |write| silence(write, &bell)).await?;
-                let error =
-                    Problem::aborted("Execution was interrupted repeatedly and will not be resumed automatically.");
-                self.finish(&log, Change::Failed { error }, Some(0)).await?;
-                continue;
-            }
-            let write = move |write: &mut Write| {
-                write.execute(
-                    "UPDATE session_v2 SET resume_attempts = resume_attempts + 1 WHERE id = ?1",
-                    [&*log.session],
-                )?;
-                let (text, description) = (RESTARTED.to_owned(), Some("Continuing after restart".to_owned()));
-                log.record(write, Change::Synthetic { text, description, metadata: Some(json!({"notice": "restart"})) })
-            };
-            self.db.write(write).await?;
-            self.start(&id, Start::Continue);
         }
+        Ok(())
+    }
+
+    /// Continues one session. `claimed` means that the last server was at work on it.
+    async fn go_on(self: &Arc<Self>, id: &str, claimed: bool, attempts: i64) -> Result<()> {
+        if !claimed {
+            self.wake(id);
+            return Ok(());
+        }
+        let log = self.log(id).await?;
+        if attempts >= MAX_RESUMES {
+            self.settle(&log).await?;
+            let bell = id.to_owned();
+            self.db.write(move |write| silence(write, &bell)).await?;
+            let error = Problem::aborted("Execution was interrupted repeatedly and will not be resumed automatically.");
+            return self.finish(&log, Change::Failed { error }, Some(0)).await;
+        }
+        let write = move |write: &mut Write| {
+            write.execute(
+                "UPDATE session_v2 SET resume_attempts = resume_attempts + 1 WHERE id = ?1",
+                [&*log.session],
+            )?;
+            let (text, description) = (RESTARTED.to_owned(), Some("Continuing after restart".to_owned()));
+            log.record(write, Change::Synthetic { text, description, metadata: Some(json!({"notice": "restart"})) })
+        };
+        self.db.write(write).await?;
+        self.start(id, Start::Continue);
         Ok(())
     }
 
@@ -644,12 +660,12 @@ impl Engine {
     pub async fn close(&self) {
         self.shutdown.cancel();
         self.tasks.close();
-        if tokio::time::timeout(FAREWELL, self.tasks.wait()).await.is_err() {
+        let (over, ()) = join(tokio::time::timeout(FAREWELL, self.tasks.wait()), self.shells.close()).await;
+        if over.is_err() {
             tracing::warn!("some work did not end in time");
         }
-        self.shells.stop_all();
-        self.terminals.close().await;
-        self.servers.close().await;
+        // The commands once more, because some may have been started while the work came to its end.
+        join3(self.shells.close(), self.terminals.close(), self.servers.close()).await;
     }
 
     fn definitions(&self, turn: &Turn, model: &Chosen) -> Vec<Definition> {

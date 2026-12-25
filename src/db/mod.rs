@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs::{OpenOptions, Permissions};
 use std::ops::Deref;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -11,7 +12,7 @@ use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 
-use crate::error::Result;
+use crate::error::{Result, crash};
 use crate::event::{Bus, Durable, Event};
 use crate::id;
 use crate::paths::{Identity, OPENCODE, Paths};
@@ -74,7 +75,7 @@ impl Database {
         read: impl FnOnce(&Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         pause::sway().await;
-        let found = self.connection.call(move |connection| read(connection)).await;
+        let found = self.connection.call(move |connection| guard(|| read(connection))).await;
         pause::sway().await;
         Ok(found?)
     }
@@ -106,10 +107,15 @@ impl Database {
             Ok(result)
         };
         pause::sway().await;
-        let done = self.connection.call(run).await;
+        let done = self.connection.call(move |connection| guard(|| run(connection))).await;
         pause::sway().await;
         Ok(done?)
     }
+}
+
+/// There is one thread for the database. It has to outlive our mistakes, or nothing could be stored any more.
+fn guard<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err(crash()))
 }
 
 /// opencode writes these files so that nobody changes them by mistake.
@@ -283,4 +289,26 @@ fn note_steps(connection: &Connection) -> rusqlite::Result<()> {
     let mut statement = connection.prepare("INSERT INTO migration VALUES (?1, ?2)")?;
     let now = id::now();
     STEPS.lines().try_for_each(|step| statement.execute((step, now)).map(drop))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn outlives_a_mistake() {
+        let connection = tokio_rusqlite::Connection::open_in_memory().await.unwrap();
+        let bus = Bus::default();
+        let db = Database { connection, bus, media: PathBuf::new(), waker: Arc::default() };
+        let table = |write: &mut Write| Ok(write.execute_batch("CREATE TABLE fruit (name TEXT)")?);
+        db.write(table).await.unwrap();
+        let broken = |write: &mut Write| -> Result<()> {
+            write.execute("INSERT INTO fruit VALUES ('apple')", [])?;
+            panic!("a mistake")
+        };
+        db.write(broken).await.unwrap_err();
+        db.read(|_| -> Result<()> { panic!("another mistake") }).await.unwrap_err();
+        let count = |db: &Connection| Ok(db.query_row("SELECT count(*) FROM fruit", [], |row| row.get::<_, i64>(0))?);
+        assert_eq!(db.read(count).await.unwrap(), 0);
+    }
 }

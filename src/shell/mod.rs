@@ -4,6 +4,7 @@ pub mod ending;
 pub mod parse;
 pub mod scan;
 
+use futures_util::future::join_all;
 use std::collections::VecDeque;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::ExitStatusExt;
@@ -272,9 +273,14 @@ impl Shells {
         here.filter(|info| info.status == Status::Running).collect()
     }
 
-    /// Stops everything, because the server stops.
-    pub fn stop_all(&self) {
-        self.commands.lock().unwrap().iter().for_each(|(_, running)| running.stop());
+    /// Stops everything, because the server stops. Returns when it is over.
+    pub async fn close(&self) {
+        let commands: Vec<_> = self.commands.lock().unwrap().iter().map(|(_, running)| running.clone()).collect();
+        commands.iter().for_each(Running::stop);
+        let over = join_all(commands.iter().map(Running::finished));
+        if tokio::time::timeout(POLITE + Duration::from_secs(1), over).await.is_err() {
+            tracing::warn!("some commands did not end in time");
+        }
     }
 }
 

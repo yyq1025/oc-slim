@@ -7,8 +7,10 @@
 //! again.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex};
 
+use futures_util::FutureExt;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
@@ -16,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Engine, FAREWELL, Interrupted};
 use crate::db::Write;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, crash};
 use crate::pause;
 use crate::session::inbox::{self, Reach};
 
@@ -213,7 +215,8 @@ impl Engine {
     async fn work(self: Arc<Self>, session: String, mut duty: Duty) {
         loop {
             pause::at("begin", &session).await;
-            let done = self.execute(&session, &duty).await;
+            let done = AssertUnwindSafe(self.execute(&session, &duty)).catch_unwind().await;
+            let done = done.unwrap_or_else(|_| Err(crash()));
             if let Err(error) = &done {
                 // A deleted session has nothing more to tell.
                 if !matches!(error, Error::SessionNotFound(_)) {

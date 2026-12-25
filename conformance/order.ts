@@ -10,6 +10,8 @@ type Check = (ok: unknown, what: string) => void
 
 /** One server with its pauses. */
 class Stage extends Context {
+  /** Complaints of the server that belong to the case. */
+  expected?: RegExp
   /** Whoever comes there next stays until `release`. */
   async hold(place: string, id?: string) {
     const name = id ? `${place}:${id}` : place
@@ -245,6 +247,60 @@ const cases: Record<string, (t: Stage, check: Check) => Promise<void>> = {
     check(!t.server.events.some((e) => e.type.startsWith("session.execution.") && e.data.sessionID === job.id), "so nothing says that it ended")
     check(t.model.asked.filter((a) => a.session === id).at(-1)?.last.includes("Subagent cancelled"), "its parent was told")
   },
+  "the user stops a subagent before it begins": async (t, check) => {
+    const id = await t.session()
+    const deliver = await t.hold("deliver", id)
+    await t.send(id, child("hello"))
+    await deliver.reached()
+    const begin = await t.hold("begin")
+    await deliver.release()
+    await begin.reached()
+    const [job] = await t.jobs(id)
+    await t.stop(job.id)
+    await begin.release()
+    await t.server.until("the end of the subagent", async () => (await t.jobs(id)).length === 0, 5000)
+    await t.calm(id)
+    check(!t.model.asked.some((a) => a.session === job.id), "the subagent never began")
+    check(t.model.asked.filter((a) => a.session === id).at(-1)?.last.includes("Subagent cancelled"), "its parent was told")
+  },
+  "a mistake of ours in the middle of the work": async (t, check) => {
+    t.expected = /panicked|Unexpected server error/
+    const id = await t.session()
+    const break_ = (place: string) => fetch(`${t.server.base}/pause/${place}:${id}`, { method: "POST", headers: t.server.headers, body: "1*panic" })
+    for (const place of ["deliver", "end"]) {
+      await break_(place)
+      await t.send(id, place)
+      await t.calm(id)
+      check(!(await t.active(id)), `it does not stay busy after ${place}`)
+    }
+    check((await t.outcomes(id))[0] === "failed", `the work failed: ${await t.outcomes(id)}`)
+    await t.send(id, "two")
+    await t.calm(id)
+    check((await t.said(id)).at(-1) === "You said: two", `it works again: ${await t.said(id)}`)
+    check((await t.waiting(id)) === 0, "nothing waits")
+  },
+  "one session cannot be read at the start": async (t, check) => {
+    t.expected = /cannot go on with/
+    const [bad, good] = [await t.session(), await t.session()]
+    for (const id of [bad, good]) {
+      await t.send(id, "DO slow")
+      await t.streaming(id)
+    }
+    await t.server.kill("SIGKILL")
+    const db = new Database(t.server.database)
+    const [{ model }] = db.query("select model from session_v2 where id = ?").all(bad) as any[]
+    const set = (value: unknown) => db.query("update session_v2 set model = ? where id = ?").run(value as string, bad)
+    set('"nonsense"')
+    await t.server.start()
+    await t.calm(good)
+    check((await t.outcomes(good)).at(-1) === "succeeded", `the other one goes on: ${await t.outcomes(good)}`)
+    await t.server.kill("SIGTERM")
+    set(model)
+    db.close()
+    await t.server.start()
+    await t.calm(bad)
+    check((await t.outcomes(bad)).at(-1) === "succeeded", `the next server goes on with it: ${await t.outcomes(bad)}`)
+  },
   "a session is deleted before its subagent begins": async (t, check) => {
     const id = await t.session()
     const deliver = await t.hold("deliver", id)
@@ -334,14 +390,15 @@ const play = async ([name, run]: (typeof chosen)[number]) => {
   const problems: string[] = []
   try {
     await server.start()
-    await run(new Stage(server), (ok, what) => void (ok || problems.push(`not so: ${what}`)))
+    const stage = new Stage(server)
+    await run(stage, (ok, what) => void (ok || problems.push(`not so: ${what}`)))
     await server.kill("SIGTERM")
     const db = new Database(server.database, { readwrite: true })
     const rows = (query: string) => (db.query(query).get() as { n: number }).n
     if (rows("select count(*) n from job")) problems.push("a job is left in the database")
     if (rows("select count(*) n from session_v2 where time_suspended is not null")) problems.push("a session is still claimed")
     db.close()
-    const complaints = server.log().split("\n").filter((l) => /ERROR|panicked/.test(l))
+    const complaints = server.log().split("\n").filter((l) => /ERROR|panicked/.test(l) && !stage.expected?.test(l))
     if (complaints.length) problems.push(...complaints.slice(0, 3))
   } catch (error) {
     problems.push(String(error))
@@ -352,6 +409,6 @@ const play = async ([name, run]: (typeof chosen)[number]) => {
   console.log(`${problems.length ? "BROKEN" : "ok    "} ${name}`)
   for (const problem of problems) console.log(`    ${problem.slice(0, 400)}`)
 }
-await Promise.all(Array.from({ length: 6 }, async () => { for (let next; (next = queue.shift()); ) await play(next) }))
+await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 6) }, async () => { for (let next; (next = queue.shift()); ) await play(next) }))
 console.log(`${chosen.length - bad} of ${chosen.length} as they should be`)
 process.exit(bad ? 1 : 0)

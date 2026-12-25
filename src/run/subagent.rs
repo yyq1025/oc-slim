@@ -51,7 +51,9 @@ impl Engine {
 
     /// Reports work that was called off before it began.
     pub(super) async fn give_up(self: &Arc<Self>, log: &Log) -> Result<()> {
-        if self.jobs.is_cancelled(&log.session) {
+        let id = &*log.session;
+        // Its job may have been cancelled, or the user has stopped the subagent itself.
+        if self.jobs.is_cancelled(id) || self.jobs.is_running(id) && self.turns.is_called_off(id) {
             self.finish(log, Change::Interrupted { reason: Reason::User }, None).await?;
         }
         Ok(())

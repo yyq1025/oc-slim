@@ -3,7 +3,7 @@
 The server of opencode 2.6.7, rewritten in Rust with less in it. The interface of opencode works with it as it is.
 
 How we know that it behaves the same: 94 scenarios were recorded with a trimmed copy of the original server, and have to give
-the same replies, events, model input and database rows here. 92 more were recorded with the released opencode 2.6.7, for what the
+the same replies, events, model input and database rows here. 94 more were recorded with the released opencode 2.6.7, for what the
 copy says nothing about: old data, single models, settings, and what goes wrong. See [`conformance/`](conformance).
 
 ## This is an experiment
@@ -100,7 +100,7 @@ and `_FLAGS`, of which only `project_overlay` does something. These are ours:
 cargo build && bun conformance/run.ts --prefix OC_SLIM --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume"
 ```
 
-All 94 scenarios give the same result. So do all 92 comparisons with the released opencode:
+All 94 scenarios give the same result. So do all 94 comparisons with the released opencode:
 
 ```bash
 bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
@@ -195,6 +195,10 @@ never hear of something that is not stored.
 - Code Mode is the one that released versions of opencode have. What is behind its experimental switches is missing:
   scripts that go on in the background or after a restart, `agent()` and `llm()`, variables that stay between scripts,
   `path` and `Bun`, and `opencode://` addresses in `fetch`.
+- A regular expression in a script that tries very many ways, such as `^(a+)+$` on a long text that does not fit, cannot be stopped.
+  The session stays busy and a processor core is in use until the server ends. opencode gives up after about a second. This waits for
+  releases of `regress` ([#140](https://github.com/ridiculousfish/regress/issues/140)) and `psychoscript`
+  ([#80](https://github.com/anomalyco/psychoscript/pull/80)).
 
 ## What comes along
 

@@ -230,5 +230,6 @@ async fn main() -> Result<()> {
     let registration = if stop.is_cancelled() { farewell.await? } else { None };
     db.close().await;
     drop((registration, entry));
-    Ok(())
+    // Does not wait for a thread that never comes back, such as one with a script that is stuck.
+    std::process::exit(0)
 }

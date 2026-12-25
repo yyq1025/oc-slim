@@ -9,6 +9,11 @@ use crate::input::Mismatch;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// Stands for a mistake of ours that made a piece of work stop in the middle. The log has the details.
+pub fn crash() -> Error {
+    anyhow::anyhow!("Unexpected server error").into()
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{problem}")]

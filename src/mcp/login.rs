@@ -116,7 +116,7 @@ impl CredentialStore for Account {
         else {
             return Ok(None);
         };
-        let known = |key: &str| metadata.as_ref().map(|metadata| &metadata[key]);
+        let known = |key: &str| metadata.as_ref()?.get(key);
         let kind = known("tokenType").and_then(Value::as_str).unwrap_or("Bearer");
         let mut token = json!({"access_token": access, "token_type": kind});
         if !refresh.is_empty() {
@@ -124,14 +124,18 @@ impl CredentialStore for Account {
         }
         // The crate wants to know how long it lasts from when on, but only the end is known.
         let hour = 60 * 60;
-        let received = (expires < FOREVER).then(|| u64::try_from(expires / 1000 - hour).unwrap_or_default());
+        // opencode writes 0 if the login server did not say.
+        let received =
+            (expires != 0 && expires < FOREVER).then(|| u64::try_from(expires / 1000 - hour).unwrap_or_default());
         if received.is_some() {
             token["expires_in"] = hour.into();
         }
         let broken = |error: serde_json::Error| AuthError::CredentialStoreError(error.to_string());
         let token: OAuthTokenResponse = serde_json::from_value(token).map_err(broken)?;
         let client = known("client").and_then(|client| client["client_id"].as_str()).unwrap_or_default();
-        let issuer = known("issuer").and_then(Value::as_str).map(str::to_owned);
+        // Older logins of opencode did not write down the issuer, only where they had found it.
+        let found = || known("discovery")?["authorizationServer"].as_str();
+        let issuer = known("issuer").and_then(Value::as_str).or_else(found).map(str::to_owned);
         Ok(Some(StoredCredentials::new(client.to_owned(), Some(token), vec![], received).with_issuer(issuer)))
     }
 

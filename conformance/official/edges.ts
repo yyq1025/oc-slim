@@ -3,9 +3,11 @@ import { Database } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
 import { Context } from "../lib/scenario"
+import { remoteMcp } from "../lib/mcp"
 import { Server, sleep } from "../lib/server"
 import { allow, edit, fates, hash, inbox, look, PNG, type Probe, row, sh } from "./help"
 
+let remote: ReturnType<typeof remoteMcp>
 type Body = { messages: any[]; tools?: any[] }
 /** Answers the requests of the conversation itself with `answer`, as long as it gives one. */
 const instead = (
@@ -903,6 +905,72 @@ export const probes: Record<string, Probe> = {
         }
         await Promise.all(ends.map((end) => end()))
       }
+      return out
+    },
+  },
+  "a command that does not want to end with the server": {
+    config: () => allow,
+    run: async (t) => {
+      const id = await t.session("s")
+      const command = "trap '' TERM; for i in $(seq 40); do echo $i >> ticks.txt; sleep 0.25; done"
+      await t.say(id, `DO shell ${JSON.stringify({ command, background: true })}`)
+      await t.idle(id)
+      await t.server.until("the command", () => fs.existsSync(t.file("ticks.txt")))
+      await t.server.kill("SIGTERM")
+      const ticks = () => fs.readFileSync(t.file("ticks.txt"), "utf8").length
+      await sleep(600)
+      const before = ticks()
+      await sleep(900)
+      const goesOn = ticks() > before
+      await t.server.start()
+      await sleep(500)
+      await t.idle(id)
+      return { goesOn, waiting: await inbox(t, id) }
+    },
+  },
+  "logins of a tool server that say little": {
+    config: () => ({ mcp: { servers: { remote: { type: "remote", url: (remote = remoteMcp()).url } } } }),
+    run: async (t) => {
+      const status = async () => (await t.quiet("GET", t.at("/api/mcp")))[0]?.status.status
+      const until = (wanted: string) => t.server.until(wanted, async () => (await status()) === wanted)
+      await until("needs_auth")
+      const one = (await t.quiet("GET", t.at("/api/integration"))).find((i: any) => i.name === "remote")
+      const connect = t.at(`/api/integration/${one.id}/connect/oauth`)
+      const begun = (await t.server.fetch("POST", connect, { methodID: one.methods[0].id })).body.data
+      const url = new URL(begun.url)
+      const back = new URL(url.searchParams.get("redirect_uri")!)
+      back.searchParams.set("code", "good")
+      back.searchParams.set("state", url.searchParams.get("state")!)
+      await fetch(back)
+      await until("connected")
+      const kept = new Database(t.server.database, { readonly: true })
+      const whole = (kept.query("select value from credential").get() as any).value as string
+      kept.close()
+      const out: Record<string, unknown> = {}
+      const play = async (name: string, change: (login: any) => void) => {
+        const login = JSON.parse(whole)
+        change(login)
+        await edit(t, (db) => void db.query("update credential set value = ?").run(JSON.stringify(login)))
+        const settled = async () => ["connected", "needs_auth", "failed"].includes(await status())
+        await t.server.until("an answer", settled, 8000).catch(() => {})
+        out[name] = await status()
+      }
+      const silent = (login: any) => {
+        login.expires = 0
+        login.refresh = ""
+      }
+      await play("no lifetime", silent)
+      await play("no issuer", (login) => delete login.metadata.issuer)
+      await play("no lifetime and no issuer", (login) => {
+        silent(login)
+        delete login.metadata.issuer
+      })
+      await play("nothing about the login server", (login) => {
+        delete login.metadata.issuer
+        delete login.metadata.discovery
+      })
+      await play("no metadata", (login) => delete login.metadata)
+      remote.stop()
       return out
     },
   },

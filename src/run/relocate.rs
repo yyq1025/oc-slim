@@ -21,10 +21,11 @@ impl Engine {
         let log = self.log(session).await?;
         let place = self.place(&log.location, folder).await?;
         let gone = !Path::new(&log.location.directory).is_dir();
-        let idle = !self.turns.is_busy(session);
         let (from, to) = (log.location.directory.clone(), place.location.directory.clone());
+        let engine = self.clone();
         let write = move |write: &mut crate::db::Write| {
-            if !idle && !gone {
+            // Asked in here, because nobody can begin with new messages in the meantime.
+            if engine.turns.is_busy(&log.session) && !gone {
                 let item = Item { kind: inbox::MOVE.to_owned(), payload: to_value(place)?, delivery };
                 record(write, &log.session, None, Change::Enqueued { id: id::ascending("msg"), item })?;
                 ring(write, &log.session)?;

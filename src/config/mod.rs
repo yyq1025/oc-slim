@@ -38,6 +38,8 @@ pub struct Config {
     bus: Bus,
     folders: Mutex<HashMap<String, Folder>>,
     watcher: Arc<Watcher>,
+    /// Held while a settings file is changed, so that no change undoes another.
+    editing: Mutex<()>,
 }
 
 /// The settings of one folder as last read.
@@ -52,7 +54,8 @@ impl Config {
     pub fn new(paths: Paths, projects: Arc<Projects>, bus: Bus, watcher: Arc<Watcher>) -> anyhow::Result<Arc<Self>> {
         std::fs::create_dir_all(&paths.config)?;
         let mut changes = watcher.changes();
-        let config = Arc::new(Self { paths, projects, bus, folders: Mutex::default(), watcher });
+        let config =
+            Arc::new(Self { paths, projects, bus, folders: Mutex::default(), watcher, editing: Mutex::default() });
         let settings = Arc::downgrade(&config);
         tokio::spawn(async move {
             while watch::next(&mut changes).await.is_some() {
@@ -81,7 +84,10 @@ impl Config {
 
     /// Changes the user's own settings file and keeps its comments and layout.
     pub fn update(&self, patch: &Patch) -> Result<()> {
-        edit::apply(&self.paths.config, patch)?;
+        {
+            let _alone = self.editing.lock().unwrap();
+            edit::apply(&self.paths.config, patch)?;
+        }
         self.refresh();
         Ok(())
     }
