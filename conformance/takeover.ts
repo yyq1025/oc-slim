@@ -1,5 +1,6 @@
 // Puts oc-slim in the place of the installed opencode, and opencode back, in folders of their own.
 //   bun conformance/takeover.ts [oc-slim] [opencode]      DATABASE=<copy of a real opencode database> tests with that
+//   DATABASE=ours tests with a database that oc-slim has made, and not opencode
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -72,9 +73,25 @@ async function say(id: string, text: string) {
 const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: project, env })
 const within = (child: Child, seconds: number) => Promise.race([child.gone, Bun.sleep(seconds * 1000).then(() => "still there")])
 
+/** What a database is made of, however its SQL is written. */
+function shape(file: string) {
+  const db = new Database(file), all = (sql: string) => db.query(sql).values()
+  const tables = all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map(([name]) => {
+    const indexes = all(`PRAGMA index_list("${name}")`).map(([, index, unique, origin, partial]) => {
+      const only = String(all(`SELECT sql FROM sqlite_schema WHERE name = '${index}'`)[0]?.[0] ?? "").match(/ WHERE .*/i)?.[0].replaceAll("`", '"')
+      return JSON.stringify([origin === "c" && index, unique, origin, partial, only, all(`PRAGMA index_xinfo("${index}")`)])
+    })
+    return [name, all(`PRAGMA table_xinfo("${name}")`), all(`PRAGMA foreign_key_list("${name}")`).map((key) => JSON.stringify(key.slice(2))).sort(), indexes.sort()]
+  })
+  const found = { tables, steps: all("SELECT id FROM migration ORDER BY id"), notes: all("SELECT key, value FROM kv ORDER BY key"), version: all("PRAGMA user_version") }
+  db.close()
+  return found
+}
+
 async function test() {
   for (const folder of ["config/opencode", "data/opencode", "tmp", "project"]) fs.mkdirSync(`${home}/${folder}`, { recursive: true })
-  if (process.env.DATABASE) fs.copyFileSync(process.env.DATABASE, database)
+  const ourOwn = process.env.DATABASE === "ours", real = ourOwn ? undefined : process.env.DATABASE
+  if (real) fs.copyFileSync(real, database)
   fs.writeFileSync(`${home}/config/opencode/service.json`, JSON.stringify({ port, password: "check" }))
   const fake = { name: "Fake", capabilities: { tools: true }, limit: { context: 1000000, output: 8000 } }
   const provider = { name: "Fake", package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: model.url, apiKey: "x" }, models: { fake } }
@@ -82,8 +99,20 @@ async function test() {
   fs.writeFileSync(`${home}/config/opencode/opencode.json`, JSON.stringify({ model: "fake/fake", small_model: "fake/fake", permissions, providers: { fake: provider } }))
   git("init", "-q"); fs.writeFileSync(`${project}/a.txt`, "one\n"); git("add", "."); git("commit", "-qm", "a")
 
-  if (!process.env.DATABASE) { const early = takeover(); check("refuses without a database", (await early.gone) === 1 && early.said().includes("has no database"), early.said()) }
+  let made: ReturnType<typeof shape> | undefined, newest: string | undefined, said: unknown
+  if (!real) {
+    const older = `${home}/data/opencode/opencode-next.db`; fs.writeFileSync(older, "")
+    // As if a start had been cut off right away.
+    fs.writeFileSync(database, "")
+    const early = takeover(); check("leaves older data to opencode", (await early.gone) === 1 && early.said().includes("from an older opencode") && !fs.statSync(database).size, early.said())
+    fs.rmSync(older)
+    const maker = takeover(); await up(maker); newest = await create("the first"); await say(newest, "say hello"); said = await messages(newest)
+    maker.kill("SIGTERM"); check("makes the first database", (await maker.gone) === 0 && JSON.stringify(said).includes("You said: say hello"), maker.said()); made = shape(database)
+    if (!ourOwn) { fs.rmSync(`${home}/data/opencode`, { recursive: true }); fs.mkdirSync(`${home}/data/opencode`) }
+  }
   let server = service(); await up(server)
+  if (ourOwn) { check("opencode reads the first session", same(await messages(newest!), said)); await say(newest!, "say and on"); check("and goes on with it", JSON.stringify(await messages(newest!)).includes("You said: say and on")) }
+  if (made) check(ourOwn ? "opencode changes nothing about the tables" : "opencode makes the same tables", same(made, shape(database)), JSON.stringify([made, shape(database)]))
   const id = await create("changes a file"); await say(id, 'DO write {"path":"a.txt","content":"two\\n"}'); await say(id, "say one")
   // An answer the way opencode stored it before parts had rows of their own.
   const old = await create("old"); await say(old, "say an-old-answer")

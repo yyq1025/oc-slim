@@ -137,7 +137,7 @@ async fn main() -> Result<()> {
         let settings = service::Settings::read(&paths.config)?;
         (hostname, port, given) = (settings.hostname, settings.port, settings.password);
         // Before anything is ended, so that opencode keeps running if we cannot do its work.
-        db::check_opencode(&paths.database)?;
+        db::check_opencode(&paths)?;
         service::take_over(&paths.registration, &nearby, force).await?;
         launch::warn(&paths);
     }

@@ -23,11 +23,10 @@ your real opencode sessions**. Know the risks before you start it:
 
 ## Run
 
-Install opencode 2.6.7, and open it at least once:
+Install opencode 2.6.7:
 
 ```bash
 curl -fsSL https://opencode.ai/v2/install | bash -s -- --version 2.6.7
-opencode
 ```
 
 Then, with Rust installed:
@@ -58,6 +57,8 @@ Why use it: with ten sessions answering at once it took 19 MB of memory, and ope
 
 - It has only been used on macOS with an Apple chip. It is written for Linux too, but was never tried there.
 - It works with opencode 2.6.7 and with no other version.
+- If opencode was never used on this computer, oc-slim makes its database. An opencode that is installed later goes on with it.
+  What older versions left is taken over by opencode itself: open opencode 2.6.7 once first.
 - It refuses while opencode works on a session (`--force` interrupts that work, and it goes on here), and if the database
   is of an older or newer opencode. opencode keeps running then.
 - The desktop app of opencode finds this server too. Sending messages basically works there, but **better leave its settings alone**:

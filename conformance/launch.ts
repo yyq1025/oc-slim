@@ -61,7 +61,9 @@ async function test() {
   let result = await run([...oc]); check("says that opencode is missing", result.code === 1 && result.said.includes("not installed") && result.said.includes("--version 2.6.7") && !read(entries.own), result)
   result = await run(["stop"]); check("nothing to stop", result.code === 0 && result.said.includes("not running"), result)
   install()
-  result = await run([...oc]); check("says that opencode was never used", result.code === 1 && result.said.includes("did not start") && result.said.includes("has no database"), result)
+  fs.mkdirSync(`${home}/data/opencode`); fs.writeFileSync(`${home}/data/opencode/auth.json`, "{}")
+  result = await run([...oc]); check("leaves older data to opencode", result.code === 1 && result.said.includes("did not start") && result.said.includes("auth.json is from an older opencode") && !fs.existsSync(`${home}/data/opencode/opencode.db`), result)
+  fs.rmSync(`${home}/data/opencode`, { recursive: true })
 
   const service = await official(); await type("say before", "one")
   for (const args of [[], ["../two"], ["run", "say no"], ["serve"], ["serve", "--port", "0"]]) {

@@ -57,8 +57,7 @@ fn version() -> Result<String> {
             bail!(
                 "opencode is not installed, or not on the PATH. oc-slim has no interface of its own and uses that one. \
                  To install it:\n\n  \
-                 curl -fsSL https://opencode.ai/v2/install | bash -s -- --version {OPENCODE}\n\n\
-                 Then run `opencode` once before you come back"
+                 curl -fsSL https://opencode.ai/v2/install | bash -s -- --version {OPENCODE}"
             )
         }
         output => output.context("cannot start opencode")?,

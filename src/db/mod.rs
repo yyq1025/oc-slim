@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::ops::Deref;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context, bail, ensure};
 use rusqlite::functions::FunctionFlags;
@@ -22,6 +22,9 @@ const VERSION: i64 = 1;
 /// that they lead to.
 const STEPS: &str = include_str!("opencode.txt");
 
+/// What older versions of opencode left. Its own program reads them once, when it makes the database.
+const OLD_FILES: [&str; 2] = ["auth.json", "opencode-next.db"];
+
 #[derive(Clone)]
 pub struct Database {
     connection: tokio_rusqlite::Connection,
@@ -32,7 +35,7 @@ impl Database {
     pub async fn open(paths: &Paths, identity: Identity, bus: Bus) -> anyhow::Result<Self> {
         let path = &paths.database;
         if identity == Identity::Opencode {
-            check_opencode(path)?;
+            check_opencode(paths)?;
         }
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
@@ -121,10 +124,22 @@ impl Write<'_> {
     }
 }
 
-/// Fails unless `path` is a database of opencode that looks exactly as we expect. Changes nothing.
-pub fn check_opencode(path: &Path) -> anyhow::Result<()> {
-    ensure!(path.exists(), "opencode has no database at {}. Start opencode {OPENCODE} once first", path.display());
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+/// Fails unless the database of opencode looks exactly as we expect, or opencode was never used and we can make it.
+/// Changes nothing.
+pub fn check_opencode(paths: &Paths) -> anyhow::Result<()> {
+    let path = &paths.database;
+    let connection = path.exists().then(|| Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY));
+    // A start that was cut off leaves an empty file.
+    let Some(connection) = connection.transpose()?.filter(|connection| !is_empty(connection).unwrap_or(false)) else {
+        if let Some(old) = OLD_FILES.iter().map(|name| paths.data.join(name)).find(|file| file.exists()) {
+            bail!(
+                "{} is from an older opencode, and has not been taken over yet. Start opencode {OPENCODE} once first, \
+                 so that it does that",
+                old.display()
+            );
+        }
+        return Ok(());
+    };
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
     ensure!(is_opencode(&connection)?, "{} is not a database of opencode", path.display());
     let mut statement = connection.prepare("SELECT id FROM migration")?;
@@ -146,6 +161,10 @@ fn is_opencode(connection: &Connection) -> rusqlite::Result<bool> {
     connection.table_exists(None, "migration")
 }
 
+fn is_empty(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)", [], |row| row.get(0))
+}
+
 fn prepare(connection: &mut Connection, identity: Identity, media: PathBuf) -> anyhow::Result<()> {
     if identity == Identity::Own && is_opencode(connection)? {
         bail!("this is the database of opencode. Use --as-opencode to work with it");
@@ -164,22 +183,35 @@ fn prepare(connection: &mut Connection, identity: Identity, media: PathBuf) -> a
     connection.create_scalar_function("media_file", 1, FunctionFlags::SQLITE_UTF8, move |context| {
         Ok(std::fs::read(media.join(context.get::<String>(0)?)).ok())
     })?;
-    // opencode looks after the tables itself.
-    if identity == Identity::Opencode {
-        return Ok(());
+    // Nobody else may make the tables between the look and the change.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let is_new = is_empty(&transaction)?;
+    if is_new {
+        transaction.execute_batch(include_str!("schema.sql"))?;
+        // opencode notes here which way of finding project icons it last used.
+        transaction.execute("INSERT INTO kv VALUES ('project.icon.discovery_version', '2', ?1, ?1)", [id::now()])?;
     }
-    match connection.pragma_query_value(None, "user_version", |row| row.get(0))? {
-        0 => {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("schema.sql"))?;
-            // opencode notes here which way of finding project icons it last used.
-            transaction
-                .execute("INSERT INTO kv VALUES ('project.icon.discovery_version', '2', ?1, ?1)", [id::now()])?;
-            transaction.pragma_update(None, "user_version", VERSION)?;
-            transaction.commit()?;
+    match identity {
+        Identity::Opencode if is_new => note_steps(&transaction)?,
+        // opencode looks after its tables itself.
+        Identity::Opencode => {}
+        Identity::Own if is_new => transaction.pragma_update(None, "user_version", VERSION)?,
+        Identity::Own => {
+            let version: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+            ensure!(
+                version == VERSION,
+                "the database has version {version}, but this program knows only version {VERSION}"
+            );
         }
-        VERSION => {}
-        other => bail!("the database has version {other}, but this program knows only version {VERSION}"),
     }
+    transaction.commit()?;
     Ok(())
+}
+
+/// Tells opencode that nothing is left to do to bring the tables up to date.
+fn note_steps(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL)")?;
+    let mut statement = connection.prepare("INSERT INTO migration VALUES (?1, ?2)")?;
+    let now = id::now();
+    STEPS.lines().try_for_each(|step| statement.execute((step, now)).map(drop))
 }
