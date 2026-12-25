@@ -2,6 +2,7 @@
 name = "oc-slim"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.100"
 description = "A small agent server with the HTTP interface of opencode"
 publish = false

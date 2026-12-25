@@ -1,9 +1,11 @@
-# Builds the programs that install.sh downloads. Only runs for tags such as v0.1.0.
+# Builds the programs that install.sh downloads, for tags such as v0.1.0. Started by hand, it only tries the one for Linux
+# and releases nothing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,16 +14,13 @@ jobs:
   build:
     strategy:
       matrix:
-        include:
-          - { system: darwin-arm64, runner: macos-15 }
-          - { system: darwin-x64, runner: macos-15-intel }
-          # An old one, so that the program also runs with an old glibc.
-          - { system: linux-arm64, runner: ubuntu-22.04-arm }
-          - { system: linux-x64, runner: ubuntu-22.04 }
-    runs-on: ${{ matrix.runner }}
+        system: ${{ fromJSON(github.ref_type == 'tag' && '["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]' || '["linux-x64"]') }}
+    # Old ones, so that the program also runs with an old glibc.
+    runs-on: ${{ fromJSON('{"darwin-arm64":"macos-15","darwin-x64":"macos-15-intel","linux-arm64":"ubuntu-22.04-arm","linux-x64":"ubuntu-22.04"}')[matrix.system] }}
     steps:
       - uses: actions/checkout@v4
       - name: The tag has to name the version
+        if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
       - run: cargo build --release --locked
       - name: Pack
@@ -29,7 +28,7 @@ jobs:
           NAME: oc-slim-${{ matrix.system }}.tar.gz
         run: |
           mkdir -p out/pack
-          cp target/release/oc-slim LICENSE-opencode out/pack
+          cp target/release/oc-slim LICENSE LICENSE-opencode out/pack
           cp pty/LICENSE out/pack/LICENSE-opencode-pty
           tar -czf "out/$NAME" -C out/pack .
           cd out && shasum -a 256 "$NAME" > "$NAME.sha256"
@@ -41,6 +40,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

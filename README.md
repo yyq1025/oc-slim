@@ -223,3 +223,7 @@ reaches nothing but what the server hands to it. `icu_segmenter` splits language
 Written by hand, because nothing ready fits: the reader of shell scripts (it follows the one of opencode, because the rules of what
 needs a permission depend on it), the search services, the exact wording of input errors, the rules for other
 web sites together with the CORS headers, and the IDs that sort by time.
+
+## License
+
+MIT, see `LICENSE`. What comes from opencode keeps its own notice, `LICENSE-opencode`.
