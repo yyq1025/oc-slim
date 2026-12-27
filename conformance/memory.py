@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Memory and start of thinkite and other agents while they do the same work. Linux only, nothing but Python needed.
+"""Memory and start of oc-slim and other agents while they do the same work. Linux only, nothing but Python needed.
 
-    python3 conformance/memory.py [--repeats 5] [--sessions 1,5,10] [--long] thinkite=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
+    python3 conformance/memory.py [--repeats 5] [--sessions 1,5,10] [--long] oc-slim=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
 
 One server of each kind works on several sessions at the same time, without an interface. pi has no server and gets a process
 for each session. Every session has the five turns that jcode measures itself with (scripts/bench_workload_pss.py there):
@@ -248,7 +248,7 @@ class Server:
 
 
 class Opencode(Server):
-    """opencode and thinkite, which have the same interface."""
+    """opencode and oc-slim, which have the same interface."""
 
     prefix, command = "OPENCODE", ["serve"]
 
@@ -261,14 +261,12 @@ class Opencode(Server):
         config = self.root / "config"
         config.mkdir()
         fake = {"name": "Fake", "capabilities": {"tools": True}, "limit": {"context": 200000, "output": 8000}}
-        settings = json.dumps({
+        (config / "opencode.json").write_text(json.dumps({
             "model": "fake/fake", "small_model": "fake/fake",
             "providers": {"fake": {"name": "Fake", "package": "aisdk:@ai-sdk/openai-compatible",
                                    "settings": {"baseURL": self.model + "/v1", "apiKey": "x"}, "models": {"fake": fake}}},
             "permissions": [{"action": "*", "resource": "*", "effect": "allow"}],
-        })
-        for name in ("opencode", "thinkite"):
-            (config / f"{name}.json").write_text(settings)
+        }))
         for kind in ("CONFIG", "DATA", "STATE", "CACHE"):
             self.env[f"XDG_{kind}_HOME"] = str(self.root / "home" / kind.lower())
         self.env |= {f"{self.prefix}_CONFIG_DIR": str(config), f"{self.prefix}_DB": str(self.root / "server.db"),
@@ -297,8 +295,8 @@ class Opencode(Server):
         eventually(lambda: session not in self.ask("GET", "/api/session/active")["data"], "an answer", pause=0.2)
 
 
-class Thinkite(Opencode):
-    prefix, command = "THINKITE", ["serve"]
+class OcSlim(Opencode):
+    prefix, command = "OC_SLIM", ["serve", "--own"]
 
 
 class Jcode(Server):
@@ -456,7 +454,7 @@ class Pi(Server):
         self.until(session, lambda record: record["type"] == "agent_settled")
 
 
-KINDS = {"thinkite": Thinkite, "opencode": Opencode, "jcode": Jcode, "crush": Crush, "pi": Pi}
+KINDS = {"oc-slim": OcSlim, "opencode": Opencode, "jcode": Jcode, "crush": Crush, "pi": Pi}
 
 
 def sample(kind, binary, count, model):

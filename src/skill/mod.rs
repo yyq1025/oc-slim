@@ -1,8 +1,7 @@
 //! Skills: instructions for a certain kind of task that the model only reads when it needs them.
 
-use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use globset::Glob;
 use ignore::WalkBuilder;
@@ -12,17 +11,22 @@ use serde_json::{Value, json};
 
 use crate::config::Entry;
 use crate::markdown;
-use crate::paths::{APP, Paths};
+use crate::paths::Paths;
 
 const FILE: &str = "SKILL.md";
 /// How deep below a folder with skills they may lie.
 const MAX_DEPTH: usize = 6;
 /// How many of the files that belong to a skill are listed.
 const MAX_FILES: usize = 10;
-/// Tells the model how to change the settings.
-const ABOUT_US: &str = "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, \
-    permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings.";
 const IGNORED: [&str; 5] = ["node_modules", ".git", ".venv", "venv", "__pycache__"];
+
+const ABOUT_OPENCODE: &str = "Use this skill for any question about OpenCode itself, including how OpenCode works, \
+    using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using \
+    the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode \
+    agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the \
+    CLI, TUI, desktop app, and web app.";
+const ABOUT_REPORT: &str = "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, \
+    add user-specific reproduction context, and publish the issue with GitHub CLI.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skill {
@@ -31,7 +35,8 @@ pub struct Skill {
     pub description: Option<String>,
     /// `false` if only the user can bring it up.
     autoinvoke: Option<bool>,
-    file: PathBuf,
+    /// Nothing for those that come with the server.
+    file: Option<PathBuf>,
     text: String,
 }
 
@@ -46,28 +51,23 @@ struct Head {
 
 /// All skills that count in a folder. Of two with the same ID the later one wins.
 pub fn all(entries: &[Entry], paths: &Paths, here: &Path) -> IndexMap<String, Skill> {
+    let own = |id: &str, name: &str, description: &str, text: String| Skill {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        description: Some(description.to_owned()),
+        autoinvoke: None,
+        file: None,
+        text,
+    };
     let found = folders(entries, paths, here).into_iter().flat_map(|folder| {
         let read = |file: PathBuf| read(&folder, file);
         files(&folder).into_iter().filter_map(read).collect::<Vec<_>>()
     });
-    [about_us(paths)].into_iter().chain(found).map(|skill| (skill.id.clone(), skill)).collect()
-}
-
-/// The one skill that comes with the server. There is no such file.
-fn about_us(paths: &Paths) -> Skill {
-    let state = paths.registration.parent().unwrap_or(&paths.data);
-    let place = |folder: &Path| folder.to_string_lossy().into_owned();
-    Skill {
-        id: "thinkite".to_owned(),
-        name: "Thinkite".to_owned(),
-        description: Some(ABOUT_US.to_owned()),
-        autoinvoke: None,
-        file: PathBuf::from("skill://thinkite").join(FILE),
-        text: include_str!("thinkite.md")
-            .replace("${PROGRAM}", &env::current_exe().map_or_else(|_| APP.to_owned(), |file: PathBuf| place(&file)))
-            .replace("${CONFIG}", &place(&paths.config))
-            .replace("${STATE}", &place(state)),
-    }
+    let built_in = [
+        own("opencode", "OpenCode", ABOUT_OPENCODE, include_str!("opencode.md").to_owned()),
+        own("report", "Report", ABOUT_REPORT, report(paths)),
+    ];
+    built_in.into_iter().chain(found).map(|skill| (skill.id.clone(), skill)).collect()
 }
 
 /// Where to look, least important first.
@@ -145,7 +145,7 @@ fn read(folder: &Path, file: PathBuf) -> Option<Skill> {
         description: head.description,
         autoinvoke: autoinvoke.or(disabled.filter(|disabled| *disabled).map(|_| false)),
         text: text.to_owned(),
-        file,
+        file: Some(file),
     })
 }
 
@@ -158,6 +158,34 @@ fn yes_or_no(value: &Value) -> Option<bool> {
     }
 }
 
+fn report(paths: &Paths) -> String {
+    let info = nix::sys::utsname::uname().ok();
+    let of = |field: fn(&nix::sys::utsname::UtsName) -> &std::ffi::OsStr| {
+        info.as_ref().map_or_else(String::new, |info| field(info).to_string_lossy().into_owned())
+    };
+    let variable = |name: &str| env::var(name).ok().map(|value| format!("{name}={value}"));
+    let terminal: Vec<_> = ["TERM_PROGRAM", "TERM", "COLORTERM"].into_iter().filter_map(variable).collect();
+    let terminal = match terminal.is_empty() {
+        true => "Unavailable: terminal environment variables are not set".to_owned(),
+        false => terminal.join(", "),
+    };
+    let shell = env::var("SHELL").unwrap_or_else(|_| "Unavailable: shell environment variable is not set".to_owned());
+    format!(
+        "{}\n\n## Runtime Diagnostics Snapshot\n\nThese values were captured when the built-in report skill was \
+         registered. Verify them before publishing.\n\n- opencode version: {}\n- install/channel: {}\n- OS: {} {} \
+         ({} {})\n- Terminal: {terminal}\n- Shell: {shell}\n- Active plugins: None found in config\n- Log \
+         directory: {}",
+        include_str!("report.md"),
+        env!("CARGO_PKG_VERSION"),
+        crate::paths::APP,
+        of(nix::sys::utsname::UtsName::sysname),
+        of(nix::sys::utsname::UtsName::release),
+        env::consts::OS,
+        env::consts::ARCH,
+        paths.data.join("log").display(),
+    )
+}
+
 impl Skill {
     /// Whether the model may find it by itself.
     pub fn is_offered(&self) -> bool {
@@ -166,15 +194,19 @@ impl Skill {
 
     /// The folder that relative paths in the skill refer to.
     pub fn folder(&self) -> String {
-        self.file.parent().unwrap_or(Path::new("/")).to_string_lossy().into_owned()
+        match self.file.as_deref().and_then(Path::parent) {
+            Some(folder) => folder.to_string_lossy().into_owned(),
+            None => format!("skill://{}", self.id),
+        }
     }
 
     /// The skill the way clients see it.
     pub fn shown(&self) -> Value {
+        let path = self.file.as_ref().map(|file| file.to_string_lossy().into_owned());
         let mut shown = json!({
             "id": self.id,
             "name": self.name,
-            "path": self.file.to_string_lossy(),
+            "path": path.unwrap_or_else(|| format!("{}/{FILE}", self.folder())),
             "content": self.text,
         });
         if let Some(description) = &self.description {
@@ -201,7 +233,8 @@ impl Skill {
 
     /// Some of the other files in the folder of the skill.
     fn files(&self) -> Vec<PathBuf> {
-        let Some(folder) = self.file.parent().filter(|_| self.file.ends_with(FILE)) else { return vec![] };
+        let Some(file) = self.file.as_ref().filter(|file| file.ends_with(FILE)) else { return vec![] };
+        let Some(folder) = file.parent() else { return vec![] };
         let ignored = Glob::new(&format!("{{{}}}", IGNORED.join(","))).map(|glob| glob.compile_matcher()).ok();
         let kept =
             move |entry: &ignore::DirEntry| !ignored.as_ref().is_some_and(|names| names.is_match(entry.file_name()));
@@ -216,35 +249,11 @@ impl Skill {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-
     use super::*;
 
     #[test]
-    fn what_we_tell_the_model_fits() {
-        let blocks = |kind: &str| -> Vec<&str> {
-            let parts = include_str!("thinkite.md").split(&format!("```{kind}\n")).skip(1).collect::<Vec<_>>();
-            parts.into_iter().filter_map(|part| part.split("\n```").next()).collect()
-        };
-        for block in blocks("json") {
-            let wanted: Value = serde_json::from_str(block).unwrap();
-            let read = crate::config::settings::Settings::read(wanted.clone()).unwrap();
-            assert_eq!(serde_json::to_value(&read).unwrap(), wanted);
-            let document = Entry::Document { path: None, info: Box::new(read) };
-            let servers = wanted.pointer("/mcp/servers").and_then(Value::as_object).map_or(0, |all| all.len());
-            assert_eq!(crate::mcp::config::servers(&[document]).len(), servers);
-        }
-        let folder = env::temp_dir().join(crate::id::ascending("thinkite-agents"));
-        fs::create_dir_all(folder.join("agents")).unwrap();
-        fs::write(folder.join("agents/reviewer.md"), blocks("markdown")[2]).unwrap();
-        let agents = crate::agent::file::all(&folder);
-        assert_eq!(agents[0].1.permissions.as_ref().unwrap().len(), 1);
-        fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
     fn skills_in_a_folder() {
-        let root = std::env::temp_dir().join(crate::id::ascending("thinkite-skills"));
+        let root = env::temp_dir().join(crate::id::ascending("oc-slim-skills"));
         for (file, text) in [
             ("single.md", "Text"),
             ("deep/er/SKILL.md", "---\nname: Deeper\ndisable-model-invocation: yes\n---\n\nDig.\n"),

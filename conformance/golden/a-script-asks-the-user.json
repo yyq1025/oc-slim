@@ -85,10 +85,10 @@
        "sessionID": "ses#1",
        "delta": {
         "core/codemode": "sha256#1",
+        "core/skill-guidance": "sha256#2",
         "core/date": "sha256#3",
         "core/environment": "sha256#4",
-        "core/temp-dir": "sha256#5",
-        "core/skill-guidance": "sha256#2"
+        "core/temp-dir": "sha256#5"
        }
       },
       "durable": {
@@ -527,7 +527,6 @@
         "grep",
         "question",
         "read",
-        "server",
         "shell",
         "skill",
         "subagent",
@@ -4727,10 +4726,10 @@
        "sessionID": "ses#2",
        "delta": {
         "core/codemode": "sha256#1",
+        "core/skill-guidance": "sha256#2",
         "core/date": "sha256#3",
         "core/environment": "sha256#4",
-        "core/temp-dir": "sha256#5",
-        "core/skill-guidance": "sha256#2"
+        "core/temp-dir": "sha256#5"
        }
       },
       "durable": {
@@ -4991,12 +4990,11 @@
         },
         "max_completion_tokens": 8000
        },
-       "cacheOf": "ses#1",
+       "cacheOf": "ses#1 ses#1 ses#1",
        "tools": [
         "edit",
         "grep",
         "read",
-        "server",
         "shell",
         "skill",
         "subagent",

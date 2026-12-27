@@ -33,7 +33,7 @@ export class Context {
   private readonly sent = new Map<string, string[]>()
   private readonly tools = new Map<string, string>()
   constructor(readonly server: Server) {
-    this.names = new Names([[process.env.PATH!, "<path>"], [/\/tmp\/(opencode|thinkite)\b/g, "/tmp/<app>"], [/\/home\/(data|cache|state)\/(opencode|thinkite)\b/g, "/home/$1/<app>"], [server.root, "<root>"], [encodeURIComponent(server.root), "<root>"], [server.root.replace(/^\/private/, ""), "<root>"], [process.execPath, "<bun>"], [/"[^"]*\/thinkite" mcp/g, '"<program>" mcp']])
+    this.names = new Names([[process.env.PATH!, "<path>"], [/\/tmp\/(opencode|oc-slim)\b/g, "/tmp/<app>"], [/\/home\/(data|cache|state)\/(opencode|oc-slim)\b/g, "/home/$1/<app>"], [server.root, "<root>"], [encodeURIComponent(server.root), "<root>"], [server.root.replace(/^\/private/, ""), "<root>"], [process.execPath, "<bun>"]])
   }
   get project() {
     return this.server.project
@@ -133,12 +133,7 @@ export class Context {
         }
         else merged.push(event)
       }
-      // How many pieces of a slow reply arrive before it is stopped is a matter of time: only the first one counts.
-      const pieces = new Set<string>()
-      const named = merged.map((e) => this.names.value(e)).filter((e) => {
-        const text = JSON.stringify(e)
-        return !text.includes('"delta":"<words>"') || (!pieces.has(text) && pieces.add(text))
-      })
+      const named = merged.map((e) => this.names.value(e))
       out[owner ? this.names.text(owner) : "server"] = owner ? named : named.map((e) => JSON.stringify(e)).sort().map((e) => JSON.parse(e))
     }
     return out

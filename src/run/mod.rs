@@ -6,6 +6,7 @@ mod compaction;
 mod estimate;
 mod fork;
 mod generate;
+mod goal;
 mod guides;
 mod instructions;
 mod limits;
@@ -44,7 +45,6 @@ use crate::error::{Error, Result, crash};
 use crate::event::Bus;
 use crate::form::Forms;
 use crate::git::Repository;
-use crate::hosting::Hosting;
 use crate::id;
 use crate::job::{self, Jobs, Work};
 use crate::lock::Locks;
@@ -68,6 +68,7 @@ use ahead::Ahead;
 pub use background::{Note, Wanted};
 use compaction::{Cause, Context};
 pub use estimate::Estimate;
+use goal::Goals;
 use limits::Limits;
 pub use request::USER_AGENT;
 pub use send::{Extras, MentionedAgent, NamedSkill, Send};
@@ -104,8 +105,6 @@ pub struct Engine {
     pub models: Arc<Models>,
     pub search: Search,
     pub terminals: Terminals,
-    /// What the agent shows to the user.
-    pub hosting: Arc<Hosting>,
     /// Tool servers.
     pub servers: Arc<Servers>,
     /// Fetches pages. It does not follow redirects by itself.
@@ -120,6 +119,7 @@ pub struct Engine {
     titles: Mutex<HashSet<String>>,
     ahead: Ahead,
     limits: Limits,
+    goals: Goals,
     /// Sessions whose files are being taken back, or that go on from there.
     rewinding: Locks<String>,
     shutdown: CancellationToken,
@@ -210,10 +210,9 @@ impl Engine {
         let accounts = models.accounts.clone();
         let home = paths.home.clone();
         let servers = Servers::new(db.clone(), bus.clone(), config.clone(), forms.clone(), accounts, plain, home);
-        let terminals = Terminals::new(bus.clone());
+        let terminals = Terminals::new(&paths, bus.clone());
         let engine = Arc::new(Self {
             terminals,
-            hosting: Hosting::new(bus.clone()),
             servers,
             forms,
             permissions: Permissions::new(db.clone(), bus.clone()),
@@ -227,6 +226,7 @@ impl Engine {
             titles: Mutex::default(),
             ahead: Ahead::default(),
             limits: Limits::default(),
+            goals: Goals::default(),
             rewinding: Locks::default(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
@@ -320,6 +320,8 @@ impl Engine {
         // The number of the next request in this turn; nothing between two turns.
         let mut step = (duty.start == Start::Continue).then_some(1);
         let mut entering = true;
+        // Whether the model has had a part in it.
+        let mut worked = false;
         let mut nudges = step::Nudges::default();
         loop {
             if stop.is_cancelled() {
@@ -342,13 +344,26 @@ impl Engine {
                     if self.db.write(move |write| asked.answer(write, &session)).await? || stop.is_cancelled() {
                         continue;
                     }
-                    return Ok(());
+                    let session = log.session.clone();
+                    let is_empty = async || {
+                        let session = session.clone();
+                        self.db.read(move |db| Ok(inbox::list(db, &session)?.is_empty())).await
+                    };
+                    if !worked || !is_empty().await? {
+                        return Ok(());
+                    }
+                    self.pursue(&log, stop).await?;
+                    if is_empty().await? {
+                        return Ok(());
+                    }
+                    continue;
                 }
                 _ => {}
             }
             // Tool servers and pages can take their time.
             let prepare = async {
                 let turn = self.turn(&log, stop).await?;
+                self.remind(&turn).await?;
                 let parts = instructions::read(&turn).await?;
                 Ok::<_, End>((turn, parts))
             };
@@ -378,6 +393,7 @@ impl Engine {
                 Outcome::GoOn => Some(number + 1),
                 Outcome::Done => None,
             };
+            worked = true;
         }
     }
 
@@ -419,8 +435,8 @@ impl Engine {
         let read = async {
             let turn = self.turn(log, stop).await?;
             let model = step::model(&turn)?;
-            let (parts, session) = (instructions::read(&turn).await?, log.session.clone());
-            let read = self.db.read(move |db| instructions::preview(db, &session, &parts));
+            let (parts, session, reader) = (instructions::read(&turn).await?, log.session.clone(), model.reader());
+            let read = self.db.read(move |db| instructions::preview(db, &session, &parts, &reader));
             let (system, _, history) = read.await?;
             Ok::<_, End>((turn, model, system, history))
         };
@@ -576,13 +592,14 @@ impl Engine {
     /// Continues what the last server left behind.
     async fn resume(self: &Arc<Self>) -> Result<()> {
         let mut subagents = vec![];
-        for job in self.db.read(job::left_behind).await? {
-            if let Work::Shell { shell, command } = &job.work {
-                if let Err(error) = self.tell_of_command(&job, shell, command).await {
-                    tracing::error!("cannot tell how {} ended: {error:?}", job.id);
+        for left in self.db.read(job::left_behind).await? {
+            let id = left.id.clone();
+            let Some(job) = left.subagent() else {
+                if let Err(error) = self.tell_of(left).await {
+                    tracing::error!("cannot tell how {id} ended: {error:?}");
                 }
                 continue;
-            }
+            };
             let gone = |found: Result<_>| matches!(found, Err(Error::SessionNotFound(_)));
             if gone(self.sessions.get(&job.id).await) || gone(self.sessions.get(&job.session).await) {
                 self.db.write(move |write| job.forget(write)).await?;
@@ -661,19 +678,11 @@ impl Engine {
         }));
         tools.sort_by(|a, b| (a.name == "execute", &a.name).cmp(&(b.name == "execute", &b.name)));
         tools.retain(|tool| match tool.name.as_str() {
-            "server" => self.hosting.is_open(),
             "websearch" => turn.can_search,
             "patch" => model.patches,
             "edit" | "write" => !model.patches,
             _ => true,
         });
-        if tools.iter().any(|tool| tool.name == "server")
-            && let Some(shell) = tools.iter_mut().find(|tool| tool.name == "shell")
-            && let Some(Value::String(about)) = shell.parameters.pointer_mut("/properties/background/description")
-        {
-            // There is a tool of its own for those.
-            *about = about.replace("dev servers and ", "");
-        }
         let Some(tool) = tools.iter_mut().find(|tool| tool.name == "subagent") else { return tools };
         let mut agents: Vec<_> = agent::all(&turn.entries, &self.paths.home).into_values().collect();
         agents.retain(|agent| {

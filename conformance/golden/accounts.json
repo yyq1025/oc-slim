@@ -96,7 +96,8 @@
      "status": 0,
      "got": [
       "deepseek",
-      "fake"
+      "fake",
+      "opencode"
      ]
     }
    ],
@@ -270,6 +271,43 @@
    "model": []
   },
   {
+   "step": "an outside login",
+   "calls": [
+    {
+     "do": "POST /api/integration/amazon-bedrock/connect/external?location[directory]=<root>/project",
+     "send": {
+      "methodID": "nothing"
+     },
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "External method not found: nothing",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "POST /api/integration/amazon-bedrock/connect/external?location[directory]=<root>/project",
+     "send": {
+      "methodID": "aws-profile",
+      "label": "Work"
+     },
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "Missing required form field: profile",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "note: connections",
+     "status": 0,
+     "got": []
+    }
+   ],
+   "events": {},
+   "model": []
+  },
+  {
    "step": "logins that do not fit",
    "calls": [
     {
@@ -280,31 +318,220 @@
      "status": 404,
      "got": {
       "_tag": "IntegrationNotFoundError",
-      "message": "Integration not found: nobody",
-      "integrationID": "nobody"
-     }
-    },
-    {
-     "do": "POST /api/integration/amazon-bedrock/connect/key?location[directory]=<root>/project",
-     "send": {
-      "key": "x"
-     },
-     "status": 404,
-     "got": {
-      "_tag": "IntegrationNotFoundError",
-      "message": "Integration not found: amazon-bedrock",
-      "integrationID": "amazon-bedrock"
+      "integrationID": "nobody",
+      "message": "Integration not found: nobody"
      }
     },
     {
      "do": "POST /api/integration/deepseek/connect/key?location[directory]=<root>/project",
+     "send": {},
      "status": 400,
      "got": {
       "_tag": "InvalidRequestError",
       "message": "Missing key\n  at [\"key\"]",
       "kind": "Payload"
+     }
+    },
+    {
+     "do": "POST /api/integration/deepseek/connect/key?location[directory]=<root>/project",
+     "send": {
+      "key": "x",
+      "answer": {
+       "a": "b"
+      }
      },
-     "send": {}
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "Key method does not accept a form answer",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "POST /api/integration/azure/connect/key?location[directory]=<root>/project",
+     "send": {
+      "key": "x"
+     },
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "Missing required form field: resourceName",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "POST /api/integration/azure/connect/key?location[directory]=<root>/project",
+     "send": {
+      "key": "x",
+      "answer": {
+       "resourceName": "models",
+       "other": "y"
+      }
+     },
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "Unknown form field: other",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "POST /api/integration/amazon-bedrock/connect/external?location[directory]=<root>/project",
+     "send": {
+      "methodID": "aws-profile",
+      "answer": {
+       "profile": " "
+      }
+     },
+     "status": 400,
+     "got": {
+      "_tag": "InvalidRequestError",
+      "message": "Form field does not match pattern: profile",
+      "kind": "integration_authorization"
+     }
+    },
+    {
+     "do": "POST /api/integration/deepseek/connect/command?location[directory]=<root>/project",
+     "send": {
+      "methodID": "login"
+     },
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationMethodNotFoundError",
+      "integrationID": "deepseek",
+      "methodID": "login",
+      "message": "Integration method not found: login"
+     }
+    },
+    {
+     "do": "POST /api/integration/nobody/connect/command?location[directory]=<root>/project",
+     "send": {
+      "methodID": "login"
+     },
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationNotFoundError",
+      "integrationID": "nobody",
+      "message": "Integration not found: nobody"
+     }
+    },
+    {
+     "do": "GET /api/integration/deepseek/connect/command/con_1?location[directory]=<root>/project",
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationAttemptNotFoundError",
+      "integrationID": "deepseek",
+      "attemptID": "con_1",
+      "message": "Command attempt not found: con_1"
+     }
+    },
+    {
+     "do": "DELETE /api/integration/deepseek/connect/command/con_1?location[directory]=<root>/project",
+     "status": 204,
+     "got": ""
+    }
+   ],
+   "events": {},
+   "model": []
+  },
+  {
+   "step": "an account with a form",
+   "calls": [
+    {
+     "do": "POST /api/integration/azure/connect/key?location[directory]=<root>/project",
+     "send": {
+      "key": "sk-azure",
+      "answer": {
+       "resourceName": "models"
+      }
+     },
+     "status": 204,
+     "got": ""
+    },
+    {
+     "do": "note: connections",
+     "status": 0,
+     "got": [
+      {
+       "type": "credential",
+       "id": "cred#4",
+       "label": "Azure",
+       "method": "key"
+      }
+     ]
+    },
+    {
+     "do": "GET /api/provider/azure?location[directory]=<root>/project",
+     "status": 200,
+     "got": {
+      "location": {
+       "directory": "<root>/project"
+      },
+      "data": {
+       "id": "azure",
+       "integrationID": "azure",
+       "name": "Azure",
+       "activation": "auto",
+       "package": "@opencode/ai/providers/azure/responses",
+       "settings": {
+        "resourceName": "models"
+       }
+      }
+     }
+    }
+   ],
+   "events": {
+    "server": [
+     {
+      "created": "<time>",
+      "type": "credential.switched",
+      "data": {
+       "integrationID": "azure",
+       "credentialID": "cred#4"
+      }
+     },
+     {
+      "created": "<time>",
+      "type": "credential.updated",
+      "data": {
+       "integrationID": "azure",
+       "credentialID": "cred#4"
+      }
+     }
+    ]
+   },
+   "model": []
+  },
+  {
+   "step": "a login by command",
+   "calls": [
+    {
+     "do": "POST /api/integration/deepseek/connect/command?location[directory]=<root>/project",
+     "send": {
+      "methodID": "nothing"
+     },
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationMethodNotFoundError",
+      "integrationID": "deepseek",
+      "methodID": "nothing",
+      "message": "Integration method not found: nothing"
+     }
+    },
+    {
+     "do": "GET /api/integration/deepseek/connect/command/con#1?location[directory]=<root>/project",
+     "status": 404,
+     "got": {
+      "_tag": "IntegrationAttemptNotFoundError",
+      "integrationID": "deepseek",
+      "attemptID": "con#1",
+      "message": "Command attempt not found: con#1"
+     }
+    },
+    {
+     "do": "DELETE /api/integration/deepseek/connect/command/con#1?location[directory]=<root>/project",
+     "status": 204,
+     "got": ""
     }
    ],
    "events": {},
@@ -312,6 +539,25 @@
   }
  ],
  "database": {
+  "credential": [
+   {
+    "id": "cred#4",
+    "integration_id": "azure",
+    "label": "Azure",
+    "value": {
+     "type": "key",
+     "key": "sk-azure",
+     "metadata": {
+      "resourceName": "models"
+     }
+    },
+    "connector_id": null,
+    "method_id": null,
+    "active": 1,
+    "time_created": "<time>",
+    "time_updated": "<time>"
+   }
+  ],
   "event_sequence": [
    {
     "aggregate_id": "sha#1",

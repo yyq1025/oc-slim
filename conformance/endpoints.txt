@@ -13,9 +13,16 @@ GET /api/experimental/job
 POST /api/experimental/job/:id/cancel
 POST /api/experimental/mcp/:server/connect
 POST /api/experimental/mcp/:server/disconnect
+DELETE /api/experimental/persistent-pty/:ptyID
+PUT /api/experimental/persistent-pty/:ptyID
+GET /api/experimental/persistent-pty/:ptyID/connect
+POST /api/experimental/persistent-pty/:ptyID/connect-token
+GET /api/experimental/persistent-pty/:ptyID/snapshot
 GET /api/experimental/session/:sessionID/instructions/entries
 DELETE /api/experimental/session/:sessionID/instructions/entries/:key
 PUT /api/experimental/session/:sessionID/instructions/entries/:key
+GET /api/experimental/session/:sessionID/terminal
+POST /api/experimental/session/:sessionID/terminal
 POST /api/experimental/session/:sessionID/wait
 GET /api/form
 GET /api/fs/find
@@ -24,6 +31,9 @@ GET /api/fs/read/:path
 GET /api/info
 GET /api/integration
 GET /api/integration/:integrationID
+POST /api/integration/:integrationID/connect/command
+DELETE /api/integration/:integrationID/connect/command/:attemptID
+GET /api/integration/:integrationID/connect/command/:attemptID
 POST /api/integration/:integrationID/connect/external
 POST /api/integration/:integrationID/connect/key
 POST /api/integration/:integrationID/connect/oauth
@@ -41,6 +51,7 @@ DELETE /api/permission/saved/:id
 PATCH /api/permission/saved/:id
 GET /api/plugin
 POST /api/plugin/check
+POST /api/plugin/update
 GET /api/project
 GET /api/provider
 GET /api/provider/:providerID

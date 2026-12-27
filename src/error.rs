@@ -66,8 +66,8 @@ pub enum Error {
     ToolServerNotFound(String),
     #[error("Integration method not found: {method}")]
     MethodNotFound { integration: String, method: String },
-    #[error("OAuth attempt not found: {id}")]
-    AttemptNotFound { integration: String, id: String },
+    #[error("{kind} attempt not found: {id}")]
+    AttemptNotFound { integration: String, id: String, kind: &'static str },
     /// The request makes no sense at the moment.
     #[error("{message}")]
     Invalid { message: String, kind: Option<&'static str>, field: Option<&'static str> },
@@ -183,7 +183,7 @@ impl IntoResponse for Error {
                     "message": message,
                 }),
             ),
-            Self::AttemptNotFound { integration, id } => (
+            Self::AttemptNotFound { integration, id, .. } => (
                 StatusCode::NOT_FOUND,
                 json!({
                     "_tag": "IntegrationAttemptNotFoundError",

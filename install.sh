@@ -1,11 +1,12 @@
 #!/bin/sh
-# Installs thinkite, or brings it up to date. It is not started.
+# Installs oc-slim, or brings it up to date. It is not started, and opencode is not touched.
 #
-#   THINKITE_VERSION      a version such as v0.1.0 instead of the newest one
-#   THINKITE_INSTALL_DIR  where it goes, by default ~/.local/bin
-#   THINKITE_DOWNLOAD     another place to download from
+#   OC_SLIM_VERSION      a version such as v0.1.0 instead of the newest one
+#   OC_SLIM_INSTALL_DIR  where it goes, by default ~/.local/bin
+#   OC_SLIM_DOWNLOAD     another place to download from
 set -eu
 
+OPENCODE=2.6.7
 RELEASES=https://github.com/yyq1025/oc-slim/releases
 
 fail() {
@@ -17,19 +18,19 @@ system() {
     case "$(uname -s)" in
         Darwin) os=darwin ;;
         Linux) os=linux ;;
-        *) fail "there is no thinkite for $(uname -s), only for macOS and Linux" ;;
+        *) fail "there is no oc-slim for $(uname -s), only for macOS and Linux" ;;
     esac
     case "$(uname -m)" in
         arm64 | aarch64) arch=arm64 ;;
         x86_64 | amd64) arch=x64 ;;
-        *) fail "there is no thinkite for $(uname -m)" ;;
+        *) fail "there is no oc-slim for $(uname -m)" ;;
     esac
     # A shell under Rosetta takes an Apple chip for one of Intel.
     if [ "$os" = darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
         arch=arm64
     fi
     if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then
-        fail "this Linux uses musl, and thinkite needs glibc"
+        fail "this Linux uses musl, and oc-slim needs glibc"
     fi
     echo "$os-$arch"
 }
@@ -39,12 +40,12 @@ checksum() {
 }
 
 main() {
-    name="thinkite-$(system).tar.gz"
-    folder="${THINKITE_INSTALL_DIR:-$HOME/.local/bin}"
-    if [ -n "${THINKITE_DOWNLOAD:-}" ]; then
-        from="$THINKITE_DOWNLOAD"
-    elif [ -n "${THINKITE_VERSION:-}" ]; then
-        from="$RELEASES/download/$THINKITE_VERSION"
+    name="oc-slim-$(system).tar.gz"
+    folder="${OC_SLIM_INSTALL_DIR:-$HOME/.local/bin}"
+    if [ -n "${OC_SLIM_DOWNLOAD:-}" ]; then
+        from="$OC_SLIM_DOWNLOAD"
+    elif [ -n "${OC_SLIM_VERSION:-}" ]; then
+        from="$RELEASES/download/$OC_SLIM_VERSION"
     else
         from="$RELEASES/latest/download"
     fi
@@ -57,23 +58,30 @@ main() {
     curl -fsSL "$from/$name.sha256" -o "$work/sum" || fail "cannot download the checksum of $name"
     [ "$(checksum "$work/$name")" = "$(cut -d ' ' -f 1 "$work/sum")" ] || fail "the checksum of $name is wrong"
     tar -xzf "$work/$name" -C "$work"
-    "$work/thinkite" --version >/dev/null || fail "thinkite does not run on this system"
+    "$work/oc-slim" --version >/dev/null || fail "oc-slim does not run on this system"
 
     # Moved within one folder, so that there is always a whole program, also while the old one runs.
     mkdir -p "$folder"
-    cp "$work/thinkite" "$folder/.thinkite.new"
-    chmod 755 "$folder/.thinkite.new"
-    mv -f "$folder/.thinkite.new" "$folder/thinkite"
-    echo "Installed $("$folder/thinkite" --version) as $folder/thinkite"
+    cp "$work/oc-slim" "$folder/.oc-slim.new"
+    chmod 755 "$folder/.oc-slim.new"
+    mv -f "$folder/.oc-slim.new" "$folder/oc-slim"
+    echo "Installed $("$folder/oc-slim" --version) as $folder/oc-slim"
 
-    found="$(command -v thinkite || true)"
+    found="$(command -v oc-slim || true)"
     if [ -z "$found" ]; then
         printf '\n%s is not on your PATH. Add this to the settings of your shell:\n\n  export PATH="%s:$PATH"\n' "$folder" "$folder"
-    elif [ "$found" != "$folder/thinkite" ]; then
+    elif [ "$found" != "$folder/oc-slim" ]; then
         printf '\nYour shell finds another one first: %s\n' "$found"
     fi
 
-    printf '\nThis is an experiment. To give the agent a task in the current folder:\n\n  thinkite run "What does this project do?"\n\nTo start the server:\n\n  thinkite serve\n'
+    installed="$(opencode --version 2>/dev/null | awk '{ print $NF }' | sed 's/^v//' || true)"
+    if [ -z "$installed" ]; then
+        printf '\noc-slim needs opencode %s. To install it:\n\n  curl -fsSL https://opencode.ai/v2/install | bash -s -- --version %s\n' "$OPENCODE" "$OPENCODE"
+    elif [ "$installed" != "$OPENCODE" ]; then
+        printf '\noc-slim works with opencode %s only, and %s is installed. To change that:\n\n  opencode upgrade %s\n' "$OPENCODE" "$installed" "$OPENCODE"
+    fi
+
+    printf '\nThis is an experiment. It takes the place of the server of opencode, and reads and writes your real sessions.\nTo start:\n\n  oc-slim --as-opencode\n\nTo go back:\n\n  oc-slim stop\n'
 }
 
 # Only at the end, so that a download that breaks off does nothing.

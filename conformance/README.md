@@ -7,8 +7,8 @@ a separate process, answer its model requests with a fake model, and use only it
 
 ```sh
 cargo build
-bun conformance/run.ts --server "$PWD/target/debug/thinkite serve --port {port}" --prefix THINKITE
-bun conformance/run.ts --server "…" --prefix THINKITE --only "text reply,permission"
+bun conformance/run.ts --server "$PWD/target/debug/oc-slim serve --own --port {port} --resume" --prefix OC_SLIM
+bun conformance/run.ts --server "…" --prefix OC_SLIM --only "text reply,permission"
 ```
 
 `--server` is the command that starts the server. `{port}` is replaced. `--prefix` names its environment variables
@@ -32,94 +32,29 @@ every step the recording in `golden/` holds four things:
 IDs, times, paths and ports are replaced (`ses#1`, `<time>`, `<root>`). IDs are numbered in order of appearance, so
 two places that name the same message still have to name the same message.
 
-`endpoints.txt` lists the 97 endpoints that are compared; a full run reports any that no scenario calls.
+`endpoints.txt` lists the 108 endpoints; a full run reports any that no scenario calls.
 
 ## Compare with the released opencode
 
 ```sh
-bun conformance/official.ts "$PWD/target/debug/thinkite serve --port {port}" THINKITE
-bun conformance/official.ts "…" THINKITE "a part of a name"
+bun conformance/official.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+bun conformance/official.ts "…" OC_SLIM "a part of a name"
 ```
 
 The recording above comes from a trimmed copy, and from one made-up model and a new database. `official/` asks what those cannot
-answer: rows that something else has left, the prompts and tools of single models, scripts that try to get around the rules,
-settings from everywhere, and answers that break off. `official/answers.json` holds what opencode 2.6.7 did. To ask it
+answer: rows of other versions of opencode, the prompts and tools of single models, scripts that try to get around the rules,
+settings from everywhere, answers that break off, and `/goal`. `official/answers.json` holds what opencode 2.6.7 did. To ask it
 again, with opencode 2.6.7 installed (it runs in folders of its own):
 
 ```sh
 bun conformance/official.ts --record
 ```
 
-## Where thinkite differs on purpose
-
-What `execute` tells the model, pictures only being shown when a script asks for them with `image()`, and one system prompt for
-every model are thinkite's own.
-The recordings therefore come from thinkite where the two differ. That is the name in the system prompt and of some tools, the missing
-skills `opencode` and `report`, and what the model hears after a restart. The scenarios `model request`, `what tools give a script`,
-`a script finds its tools` and `what the model hears of a script` differ in more. To record one anew:
-
-```sh
-bun conformance/run.ts --server "…" --prefix THINKITE --only "model request" --record
-bun conformance/official.ts "…" THINKITE "tools and prompts by model" --on-purpose
-```
-
-## `thinkite run`
-
-```sh
-bun conformance/errand.ts target/debug/thinkite
-```
-
-It has no server, so it has tests of its own: what is printed, permissions, work in the background, going on with a session,
-and being stopped.
-
-## `thinkite start`
-
-```sh
-bun conformance/start.ts target/debug/thinkite
-```
-
-Starts it with an older and a newer version of the same program: one server, the newest, which goes on with the work of the last one.
-
-## `thinkite mcp`
-
-```sh
-bun conformance/mcp.ts target/debug/thinkite
-```
-
-Lists servers and signs in to one that wants a login. A script takes the place of the browser.
-
-## `thinkite serve` and `thinkite stop`
-
-```sh
-bun conformance/service.ts target/debug/thinkite
-```
-
-What clients on the same computer rely on: the entry that says where the server is, one server for each database, going on after a crash,
-and `thinkite run` beside a server.
-
-## Terminals
-
-```sh
-bun conformance/terminal.ts target/debug/thinkite
-```
-
-They have an interface of their own: coming back, several clients, editors, what is left when one closes, and tickets.
-
-## Remote control
-
-```sh
-bun add --no-save @number0/iroh
-bun conformance/remote.ts target/debug/thinkite
-```
-
-Another device, with the library that the phone uses: who may come in and for how long, requests, ports, folders, and turning it on and off.
-All of it stays on this computer. A second argument names a file next to which the library is installed already.
-
 ## Random order
 
 ```sh
-bun conformance/random.ts --server "…" --prefix THINKITE --seeds 1-30
-bun conformance/random.ts --server "…" --prefix THINKITE --seeds 101-115 --crash
+bun conformance/random.ts --server "…" --prefix OC_SLIM --seeds 1-30
+bun conformance/random.ts --server "…" --prefix OC_SLIM --seeds 101-115 --crash
 ```
 
 Clicks at random in several sessions, sometimes at the same moment and sometimes with a crash in between, and then checks
@@ -128,7 +63,7 @@ nine rules, such as "a withdrawn message never reaches the model". A seed repeat
 ## At the same moment
 
 ```sh
-bun conformance/races.ts "$PWD/target/debug/thinkite serve --port {port}" THINKITE
+bun conformance/races.ts "$PWD/target/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
 ```
 
 Deletes sessions while they work and get messages, and kills the server at random moments. Afterwards nothing may be left
@@ -138,9 +73,9 @@ over or open.
 
 ```sh
 cargo build --features pauses --target-dir target/pauses
-bun conformance/order.ts "$PWD/target/pauses/debug/thinkite serve --port {port}" THINKITE
-bun conformance/random.ts --server "env PAUSE_SEED={seed} $PWD/target/pauses/debug/thinkite serve --port {port}" \
-    --prefix THINKITE --seeds 1-30
+bun conformance/order.ts "$PWD/target/pauses/debug/oc-slim serve --own --port {port} --resume" OC_SLIM
+bun conformance/random.ts --server "env PAUSE_SEED={seed} $PWD/target/pauses/debug/oc-slim serve --own --port {port} --resume" \
+    --prefix OC_SLIM --seeds 1-30
 ```
 
 Some mistakes only show if a message or a stop comes in at the worst moment. With the feature `pauses` the server can be held at
@@ -154,6 +89,7 @@ repeats where it dawdles, not what else the system does. Releases are built with
 - "Read this list again" events (`provider.updated` and the like): their number depends on timing. Steps that need one ask for it.
 - How a reply is cut into pieces, and how often a tool reports progress.
 - The order of two tool calls that run at the same time.
+- The encoded screen of a terminal (`checkpoint`): only that there is one. Its text and cursor are compared.
 - Real accounts, real models, real web searches, and Windows. On Linux, only what `memory.py` does.
 
 ## Behaviour of the original that is recorded as it is
@@ -166,16 +102,22 @@ repeats where it dawdles, not what else the system does. Releases are built with
 - `POST /api/session/:id/shell` with an ID that was used before runs the command a second time and only then answers 500.
 - `GET /api/location` for a path that is a file answers 500 (404 when there is nothing).
 
-## Memory
+## With the real opencode
 
-`bun conformance/memory.ts run-10-same` compares with opencode 2.6.7, which has to be installed, in folders of its own.
+```sh
+bun conformance/takeover.ts    # takes the place of its server, reads its sessions, and gives them back
+bun conformance/launch.ts      # opens its interface, stops, starts again after a crash
+bun conformance/memory.ts run-10-same
+```
+
+These need opencode 2.6.7, and work in folders of their own.
 
 `memory.py` compares with other agents, on Linux only: several sessions at once do the same work with a scripted model, and
 it adds up the memory of the server and everything it has started. `--long` has thirty turns for each session.
 The numbers in the README are from December 2026, five runs each (three with `--long`), on 2 cores of an x64 server.
 
 ```bash
-python3 conformance/memory.py --sessions 1,5,10 thinkite=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
+python3 conformance/memory.py --sessions 1,5,10 oc-slim=PATH opencode=PATH jcode=PATH crush=PATH pi=PATH
 ```
 
 `bun conformance/install.ts` tests `install.sh` with a download from this computer.

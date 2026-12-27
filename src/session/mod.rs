@@ -7,10 +7,12 @@ pub mod inbox;
 pub mod instruction;
 pub mod list;
 mod live;
+mod media;
 pub mod message;
 pub mod plain;
 pub mod stats;
-pub mod transcript;
+pub mod stored;
+mod transcript;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -154,6 +156,9 @@ pub struct Revert {
     /// The first message that is taken back.
     #[serde(rename = "messageID")]
     pub message: String,
+    /// Very old versions of opencode could take back a part of a message.
+    #[serde(rename = "partID", default)]
+    pub part: Option<String>,
     /// The files as they were, to undo it. Nothing if they were not touched.
     pub snapshot: Option<String>,
     pub files: Option<Vec<FileDiff>>,
@@ -220,7 +225,13 @@ pub struct Update {
     pub title: Option<String>,
     metadata: Option<Metadata>,
     permissions: Option<Rules>,
-    pub archived: Option<bool>,
+    archived: Option<bool>,
+}
+
+impl Update {
+    pub fn title(title: String) -> Self {
+        Self { title: Some(title), ..Self::default() }
+    }
 }
 
 pub struct Sessions {
@@ -385,11 +396,6 @@ impl Sessions {
     pub async fn list(&self, filter: Filter, paging: Paging) -> Result<Page> {
         self.db.read(move |db| list::list(db, filter, paging)).await
     }
-
-    /// Where the user worked, and when they last did, newest first.
-    pub async fn folders(&self) -> Result<Vec<(String, i64)>> {
-        self.db.read(list::folders).await
-    }
 }
 
 /// A name for a session that is easy to say.
@@ -440,16 +446,39 @@ fn session(row: &Row) -> rusqlite::Result<Session> {
         },
         title: row.get("title")?,
         subpath: row.get::<_, Option<String>>("path")?.filter(|path| !path.is_empty()),
-        metadata: parsed(row, "metadata")?,
+        metadata: parsed(row, "metadata")?.and_then(shown),
         permissions: parsed(row, "permission")?,
-        revert: parsed(row, "revert")?,
+        revert: revert(row)?,
         location: Location { directory: row.get("directory")? },
     })
+}
+
+/// Where opencode notes the folder that an agent has changed to. Clients do not see it.
+const FOLDER: &str = "$opencode_experimental_cwd";
+
+fn shown(mut metadata: Metadata) -> Option<Metadata> {
+    let noted = metadata.0.shift_remove(FOLDER).is_some();
+    (!noted || !metadata.0.is_empty()).then_some(metadata)
+}
+
+/// In older rows the files have another name for their path.
+fn revert(row: &Row) -> rusqlite::Result<Option<Revert>> {
+    let Some(mut value) = row.get::<_, Option<Value>>("revert")? else { return Ok(None) };
+    for file in value["files"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        if let Some(path) = file.shift_remove("path") {
+            file.entry("file").or_insert(path);
+        }
+    }
+    read(value).map(Some)
 }
 
 /// A column that holds JSON.
 fn parsed<T: serde::de::DeserializeOwned>(row: &Row, name: &str) -> rusqlite::Result<Option<T>> {
     let Some(value) = row.get::<_, Option<Value>>(name)? else { return Ok(None) };
+    read(value).map(Some)
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: Value) -> rusqlite::Result<T> {
     let broken = |error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error));
-    serde_json::from_value(value).map(Some).map_err(broken)
+    serde_json::from_value(value).map_err(broken)
 }

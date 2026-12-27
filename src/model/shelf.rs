@@ -1,5 +1,5 @@
-//! What models.dev knows of the providers one can use. A user has access to a few of the models, so they stay packed until
-//! somebody asks for those of a provider.
+//! All models that models.dev knows of. There are thousands, and a user has access to a few, so they stay packed until
+//! somebody asks for the models of a provider.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -18,24 +18,19 @@ use super::info::{Model, Overlay, Provider};
 use super::source::Source;
 
 /// Raise this when what is stored changes.
-const VERSION: u32 = 2;
+const VERSION: u32 = 1;
 
 /// The catalog this server was built with, for the first start and for machines without internet.
 static BUNDLED: &[u8] = include_bytes!("catalog.bin");
 
-/// The providers one can have a key for. Any other can be added by its address.
-const OFFERED: [&str; 11] = [
-    "opencode-go",
-    "anthropic",
-    "openai",
-    "google",
-    "deepseek",
-    "moonshotai",
-    "moonshotai-cn",
-    "zai",
-    "zhipuai",
-    "openrouter",
-    "vercel",
+/// Lists of the subscriptions of OpenAI, old names of others, a login this server does not have, and mere voices.
+const LEFT_OUT: [&str; 6] = [
+    "openai-codex",
+    "openai-chatgpt",
+    "azure-cognitive-services",
+    "google-vertex-anthropic",
+    "github-copilot",
+    "elevenlabs",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,10 +96,10 @@ impl Shelf {
         let (mut heads, mut packed) = (vec![], vec![]);
         for provider in listed.values() {
             let Ok(provider) = serde_json::from_str::<Listed>(provider.get()) else { continue };
-            if !OFFERED.contains(&provider.id.as_str()) {
+            if LEFT_OUT.contains(&provider.id.as_str()) {
                 continue;
             }
-            let (mut chat, mut routes) = (vec![], vec![]);
+            let (mut runnable, mut chat, mut routes) = (false, vec![], vec![]);
             for raw in provider.models.values() {
                 let model = match serde_json::from_str::<Source>(raw.get()) {
                     Ok(model) => model,
@@ -113,6 +108,7 @@ impl Shelf {
                         continue;
                     }
                 };
+                runnable |= model.is_runnable(&provider.id);
                 if model.kind == "chat"
                     && let Some(route) = model.route(&provider.id)
                 {
@@ -120,7 +116,7 @@ impl Shelf {
                     chat.push(*raw);
                 }
             }
-            if chat.is_empty() {
+            if !runnable {
                 continue;
             }
             let all = routes.iter().map(|route| route.base.clone()).collect::<Option<Vec<_>>>();
@@ -172,7 +168,7 @@ impl Shelf {
         GzDecoder::new(&self.packed[start..start + head.length]).read_to_string(&mut text)?;
         let sources: Vec<Source> = serde_json::from_str(&text)?;
         let mut models = Models::default();
-        for source in sources.iter().filter(|source| !source.is_hidden()) {
+        for source in sources.iter().filter(|source| !source.is_hidden(&head.id)) {
             let Some(route) = source.route(&head.id) else { continue };
             for mut model in source.models(&head.id, route, &head.package) {
                 if !model.knows_text() {
@@ -235,7 +231,7 @@ mod tests {
     #[test]
     fn every_provider_can_be_unpacked() {
         let shelf = Shelf::bundled();
-        assert_eq!(shelf.heads.len(), OFFERED.len());
+        assert!(shelf.heads.len() > 300);
         for head in &shelf.heads {
             shelf.read(head).unwrap_or_else(|error| panic!("{}: {error}", head.id));
         }

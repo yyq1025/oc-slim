@@ -72,7 +72,7 @@ enum Direction {
 
 #[derive(Debug, Serialize)]
 pub struct Page {
-    pub data: Vec<Session>,
+    data: Vec<Session>,
     cursor: Around,
 }
 
@@ -152,14 +152,6 @@ pub fn list(db: &Connection, filter: Filter, paging: Paging) -> Result<Page> {
     let cursor =
         Around { previous: cursor(data.first(), Direction::Previous)?, next: cursor(data.last(), Direction::Next)? };
     Ok(Page { data, cursor })
-}
-
-/// The folders of all sessions, with the time of their newest one.
-pub fn folders(db: &Connection) -> Result<Vec<(String, i64)>> {
-    let sql = "SELECT directory, max(time_updated) AS time FROM session_v2 WHERE parent_id IS NULL
-        GROUP BY directory ORDER BY time DESC LIMIT 50";
-    let mut statement = db.prepare_cached(sql)?;
-    Ok(statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?)
 }
 
 #[derive(Default)]

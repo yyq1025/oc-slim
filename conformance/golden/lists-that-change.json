@@ -175,6 +175,10 @@
        "review changes [commit|branch|pr], defaults to uncommitted"
       ],
       [
+       "goal",
+       "keep working until an objective is met [pause|resume|clear]"
+      ],
+      [
        "two",
        "two"
       ]
@@ -203,6 +207,10 @@
       [
        "review",
        "review changes [commit|branch|pr], defaults to uncommitted"
+      ],
+      [
+       "goal",
+       "keep working until an objective is met [pause|resume|clear]"
       ]
      ]
     }
@@ -223,8 +231,12 @@
      "status": 0,
      "got": [
       [
-       "thinkite",
-       "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+       "opencode",
+       "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+      ],
+      [
+       "report",
+       "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
       ],
       [
        "three",
@@ -249,8 +261,12 @@
      "status": 0,
      "got": [
       [
-       "thinkite",
-       "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+       "opencode",
+       "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+      ],
+      [
+       "report",
+       "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
       ],
       [
        "four",
@@ -279,8 +295,12 @@
      "status": 0,
      "got": [
       [
-       "thinkite",
-       "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+       "opencode",
+       "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+      ],
+      [
+       "report",
+       "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
       ],
       [
        "four",
@@ -305,8 +325,12 @@
      "status": 0,
      "got": [
       [
-       "thinkite",
-       "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+       "opencode",
+       "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+      ],
+      [
+       "report",
+       "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
       ],
       [
        "four",
@@ -335,6 +359,46 @@
      "status": 0,
      "got": [
       [
+       "deepseek-v4.1-flash-free",
+       null
+      ],
+      [
+       "muse-ember-1.1-free",
+       null
+      ],
+      [
+       "subq-savant-1.4-free",
+       null
+      ],
+      [
+       "flint-v1.1-free",
+       null
+      ],
+      [
+       "hy4-flash-free",
+       null
+      ],
+      [
+       "iceman-free",
+       null
+      ],
+      [
+       "nemotron-3.5-super-vl-free",
+       null
+      ],
+      [
+       "mimo-v2.6-flash-free",
+       null
+      ],
+      [
+       "nemotron-3.5-lightning-free",
+       null
+      ],
+      [
+       "big-pickle",
+       null
+      ],
+      [
        "fake",
        null
       ],
@@ -360,6 +424,10 @@
      "do": "note: providers",
      "status": 0,
      "got": [
+      [
+       "opencode",
+       null
+      ],
       [
        "fake",
        null

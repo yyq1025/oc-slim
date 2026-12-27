@@ -36,17 +36,18 @@ jobs:
       - name: Pack
         run: |
           for system in $SYSTEMS; do
-            name="thinkite-${system%%=*}.tar.gz" pack="pack/${system%%=*}"
+            name="oc-slim-${system%%=*}.tar.gz" pack="pack/${system%%=*}"
             mkdir -p out "$pack"
-            cp "target/${system#*=}/release/thinkite" LICENSE LICENSE-opencode "$pack"
-            file "$pack/thinkite"
+            cp "target/${system#*=}/release/oc-slim" LICENSE LICENSE-opencode "$pack"
+            cp pty/LICENSE "$pack/LICENSE-opencode-pty"
+            file "$pack/oc-slim"
             tar -czf "out/$name" -C "$pack" .
             (cd out && shasum -a 256 "$name" > "$name.sha256")
           done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.on }}
-          path: out/thinkite-*
+          path: out/oc-slim-*
           if-no-files-found: error
 
   publish:

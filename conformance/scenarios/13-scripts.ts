@@ -13,7 +13,7 @@ export default [
   scenario("what tools give a script", async (t) => {
     fs.mkdirSync(t.file("many")); for (let i = 1; i <= 5; i++) fs.writeFileSync(t.file(`many/${i}.md`), `line one\nword word ${i}\n`)
     fs.writeFileSync(t.file("dot.png"), Buffer.from(pixel, "base64")); fs.writeFileSync(t.file("wide.txt"), `short\n${"x".repeat(60_000)}\nend\n`)
-    fs.mkdirSync(t.file(".thinkite/skills/tidy"), { recursive: true }); fs.writeFileSync(t.file(".thinkite/skills/tidy/SKILL.md"), "---\nname: tidy\ndescription: Tidies up\n---\nPut things away.\n")
+    fs.mkdirSync(t.file(".opencode/skills/tidy"), { recursive: true }); fs.writeFileSync(t.file(".opencode/skills/tidy/SKILL.md"), "---\nname: tidy\ndescription: Tidies up\n---\nPut things away.\n")
     const id = await t.session("results"), run = runner(t, id)
     await run("a file", 'return [await tools.read({ path: "a.txt" }), await tools.read({ path: "many/1.md", offset: 2, limit: 1 }), await tools.read({ path: "many/1.md", limit: 1 }), await tools.read({ path: "many/1.md", offset: 9 })]')
     await run("a folder", 'return [await tools.read({ path: "many" }), await tools.read({ path: "many", offset: 2, limit: 2 })]')
@@ -49,8 +49,8 @@ export default [
     await run("and calls them", 'const s = tools.my_shapes; return [await s.list_users({}), await s.json(), await s.plain({}), await s.empty({}), await s.picture({}), await s["delete-issue"]({ id: "4" }), await tools["my_shapes.echo"]({ value: { b: 1, a: [null] } })]')
     await run("and they fail", 'try { await tools.my_shapes.fails({}) } catch (e) { return [e.name, e.message, String(e), e instanceof Error] }')
     await run("with values JSON does not have", 'const e = tools.my_shapes.echo; const out = []; for (const value of [new Date(0), new Set([1, 2]), new Map([[1, 2]]), /x/, NaN, undefined, () => 1, new URL("http://a.test/b"), new Error("no"), [undefined, 1], Promise.resolve(3), new Uint8Array(2), new Uint8Array(2).buffer, new Float32Array(2), 10n]) try { out.push(await e({ value })) } catch (x) { out.push(x.message) } return out')
-    await run("resources", 'return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: "my shapes", uri: "note://one" })]')
-    await t.step("a resource that is not there", async () => { await t.say(id, code('return await tools.harness.read_mcp_resource({ server: "nobody", uri: "note://one" })')); await t.idle(id) })
+    await run("resources", 'return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: "my shapes", uri: "note://one" })]')
+    await t.step("a resource that is not there", async () => { await t.say(id, code('return await tools.opencode.read_mcp_resource({ server: "nobody", uri: "note://one" })')); await t.idle(id) })
     await t.step("a tool for scripts called without one", async () => { await t.say(id, "DO my_shapes_json {}"); await t.idle(id) })
   }, shapes),
 

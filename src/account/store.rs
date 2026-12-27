@@ -1,4 +1,4 @@
-//! The accounts themselves: keys and tokens.
+//! The accounts themselves: keys, tokens, and references to logins that are kept elsewhere.
 
 use std::sync::{Arc, RwLock};
 
@@ -26,6 +26,13 @@ pub struct Credential {
 pub enum Secret {
     Key {
         key: String,
+        metadata: Option<Map<String, Value>>,
+    },
+    /// The secret itself is elsewhere, for instance in the files of the AWS tools.
+    External {
+        #[serde(rename = "methodID")]
+        method: String,
+        metadata: Option<Map<String, Value>>,
     },
     OAuth {
         #[serde(rename = "methodID")]
@@ -42,8 +49,15 @@ impl Secret {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Key { .. } => "key",
+            Self::External { .. } => "external",
             Self::OAuth { .. } => "oauth",
         }
+    }
+
+    /// What the user filled in besides the secret.
+    pub fn answer(&self, field: &str) -> Option<&str> {
+        let (Self::Key { metadata, .. } | Self::External { metadata, .. } | Self::OAuth { metadata, .. }) = self;
+        metadata.as_ref()?.get(field)?.as_str().filter(|answer| !answer.is_empty())
     }
 }
 
@@ -156,8 +170,25 @@ impl Store {
     }
 }
 
+/// Older opencodes kept what the user filled in besides a key under another name.
+fn upgrade(secret: &mut Value) {
+    let Some(fields) = secret.as_object_mut().filter(|fields| fields.get("type").is_some_and(|kind| kind == "key"))
+    else {
+        return;
+    };
+    if let Some(Value::Object(answers)) = fields.shift_remove("configuration")
+        && let Some(metadata) = fields.entry("metadata").or_insert_with(|| json!({})).as_object_mut()
+    {
+        metadata.extend(answers);
+    }
+}
+
 fn all(db: &rusqlite::Connection) -> Result<Vec<Credential>> {
-    let read = |row: &Row| Ok((row.get("id")?, row.get("integration_id")?, row.get("label")?, row.get("value")?));
+    let read = |row: &Row| {
+        let mut secret: Value = row.get("value")?;
+        upgrade(&mut secret);
+        Ok((row.get("id")?, row.get("integration_id")?, row.get("label")?, secret))
+    };
     let query = "SELECT * FROM credential WHERE integration_id IS NOT NULL
                  ORDER BY active DESC, time_created DESC, id DESC";
     let rows = db.prepare_cached(query)?.query_map([], read)?.collect::<Result<Vec<_>, _>>()?;

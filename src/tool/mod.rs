@@ -11,7 +11,6 @@ mod question;
 mod read;
 mod repair;
 mod search;
-mod server;
 mod shell;
 mod skill;
 mod subagent;
@@ -268,7 +267,6 @@ impl Tools {
             Box::new(search::Grep),
             Box::new(question::Question),
             Box::new(read::Read),
-            Box::new(server::Server),
             Box::new(shell::Shell),
             Box::new(skill::Skill),
             Box::new(subagent::Subagent),
@@ -289,11 +287,7 @@ impl Tools {
         let fill = |text: &str| {
             text.replace("${OS}", system).replace("${SHELL}", crate::shell::name(shell)).replace("${YEAR}", &year)
         };
-        let allowed = self.definitions.iter().filter(|tool| {
-            // It runs commands as well.
-            let runs_banned = tool.name == "server" && never(rules, "shell");
-            !runs_banned && !never(rules, action(&tool.name))
-        });
+        let allowed = self.definitions.iter().filter(|tool| !never(rules, action(&tool.name)));
         allowed.map(|tool| Definition { description: fill(&tool.description), ..tool.clone() }).collect()
     }
 

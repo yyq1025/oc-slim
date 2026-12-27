@@ -34,8 +34,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#1",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -64,12 +64,12 @@
      },
      {
       "created": "<time>",
-      "type": "session.instructions.updated",
       "metadata": {
        "instructions": {
         "initial": true
        }
       },
+      "type": "session.instructions.updated",
       "location": {
        "directory": "<root>/project"
       },
@@ -77,10 +77,10 @@
        "sessionID": "ses#1",
        "delta": {
         "core/codemode": "sha256#1",
+        "core/skill-guidance": "sha256#2",
         "core/date": "sha256#3",
         "core/environment": "sha256#4",
-        "core/temp-dir": "sha256#5",
-        "core/skill-guidance": "sha256#2"
+        "core/temp-dir": "sha256#5"
        }
       },
       "durable": {
@@ -113,13 +113,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#2",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#2",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -231,7 +231,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+         "text": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
         }
        ],
        "metadata": {
@@ -307,7 +307,6 @@
        "assistantMessageID": "msg#2",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -317,6 +316,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -351,13 +351,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#3",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#3",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -410,7 +410,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#3",
        "ordinal": 0,
-       "delta": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+       "delta": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
       }
      },
      {
@@ -423,7 +423,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#3",
        "ordinal": 0,
-       "text": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+       "text": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -458,7 +458,6 @@
        "assistantMessageID": "msg#3",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -468,6 +467,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -527,7 +527,6 @@
         "grep",
         "question",
         "read",
-        "server",
         "shell",
         "skill",
         "subagent",
@@ -568,7 +567,7 @@
         {
          "role": "tool",
          "tool_call_id": "call_t0n0",
-         "content": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+         "content": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
         }
        ]
       }
@@ -610,8 +609,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#4",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -662,13 +661,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#5",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#5",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -821,7 +820,6 @@
        "assistantMessageID": "msg#5",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -831,6 +829,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -865,13 +864,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#6",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#6",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -972,7 +971,6 @@
        "assistantMessageID": "msg#6",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -982,6 +980,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1032,7 +1031,7 @@
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+         "content": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
         },
         {
          "role": "user",
@@ -1103,8 +1102,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#7",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -1155,13 +1154,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#8",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#8",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1273,7 +1272,7 @@
        "content": [
         {
          "type": "text",
-         "text": "tools.harness.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.harness.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly.\ntools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment"
+         "text": "tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment\ntools.opencode.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.opencode.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly."
         }
        ],
        "metadata": {
@@ -1307,7 +1306,6 @@
        "assistantMessageID": "msg#8",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1317,6 +1315,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1351,13 +1350,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#9",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#9",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1410,7 +1409,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#9",
        "ordinal": 0,
-       "delta": "Tool said: tools.harness.list_mcp_resources({"
+       "delta": "Tool said: tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more"
       }
      },
      {
@@ -1423,7 +1422,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#9",
        "ordinal": 0,
-       "text": "Tool said: tools.harness.list_mcp_resources({"
+       "text": "Tool said: tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -1458,7 +1457,6 @@
        "assistantMessageID": "msg#9",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1468,6 +1466,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1547,7 +1546,7 @@
         {
          "role": "tool",
          "tool_call_id": "call_t4n0",
-         "content": "tools.harness.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.harness.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly.\ntools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment"
+         "content": "tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment\ntools.opencode.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.opencode.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly."
         }
        ]
       }
@@ -1589,8 +1588,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#10",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -1641,13 +1640,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#11",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#11",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1759,7 +1758,7 @@
        "content": [
         {
          "type": "text",
-         "text": "[[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+         "text": "[[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
         }
        ],
        "metadata": {
@@ -1790,8 +1789,8 @@
           "tool": "search",
           "status": "completed",
           "input": {
-           "namespace": "tools.my_shapes",
            "query": "user",
+           "namespace": "tools.my_shapes",
            "limit": 1
           }
          },
@@ -1824,7 +1823,6 @@
        "assistantMessageID": "msg#11",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1834,6 +1832,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1868,13 +1867,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#12",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#12",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1927,7 +1926,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#12",
        "ordinal": 0,
-       "delta": "Tool said: [[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+       "delta": "Tool said: [[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
       }
      },
      {
@@ -1940,7 +1939,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#12",
        "ordinal": 0,
-       "text": "Tool said: [[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+       "text": "Tool said: [[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -1975,7 +1974,6 @@
        "assistantMessageID": "msg#12",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1985,6 +1983,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2035,7 +2034,7 @@
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: tools.harness.list_mcp_resources({"
+         "content": "Tool said: tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more"
         },
         {
          "role": "user",
@@ -2064,7 +2063,7 @@
         {
          "role": "tool",
          "tool_call_id": "call_t6n0",
-         "content": "[[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+         "content": "[[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
         }
        ]
       }
@@ -2106,8 +2105,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#13",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -2158,13 +2157,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#14",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#14",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2338,7 +2337,6 @@
        "assistantMessageID": "msg#14",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2348,6 +2346,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2382,13 +2381,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#15",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#15",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2489,7 +2488,6 @@
        "assistantMessageID": "msg#15",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2499,6 +2497,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2549,7 +2548,7 @@
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: [[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+         "content": "Tool said: [[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
         },
         {
          "role": "user",
@@ -2620,8 +2619,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#16",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -2672,13 +2671,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#17",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#17",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2821,7 +2820,6 @@
        "assistantMessageID": "msg#17",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2831,6 +2829,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2865,13 +2864,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#18",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#18",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2972,7 +2971,6 @@
        "assistantMessageID": "msg#18",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2982,6 +2980,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -3103,8 +3102,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#19",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -3155,13 +3154,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#20",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#20",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -3300,7 +3299,6 @@
        "assistantMessageID": "msg#20",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3310,6 +3308,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -3344,13 +3343,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#21",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#21",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -3451,7 +3450,6 @@
        "assistantMessageID": "msg#21",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3461,6 +3459,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -3582,8 +3581,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#22",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -3634,13 +3633,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#23",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#23",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -3752,13 +3751,12 @@
        "content": [
         {
          "type": "text",
-         "text": "Error: Unknown tool namespace 'opencode'.\n    at <program>:1:59"
+         "text": "[[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
         }
        ],
        "metadata": {
         "toolCalls": [],
-        "truncated": false,
-        "error": true
+        "truncated": false
        },
        "executed": false
       },
@@ -3779,7 +3777,6 @@
        "assistantMessageID": "msg#23",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3789,6 +3786,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -3823,13 +3821,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#24",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#24",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -3882,7 +3880,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#24",
        "ordinal": 0,
-       "delta": "Tool said: Error: Unknown tool namespace 'opencode'."
+       "delta": "Tool said: [[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
       }
      },
      {
@@ -3895,7 +3893,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#24",
        "ordinal": 0,
-       "text": "Tool said: Error: Unknown tool namespace 'opencode'."
+       "text": "Tool said: [[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -3930,7 +3928,6 @@
        "assistantMessageID": "msg#24",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3940,6 +3937,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -4019,7 +4017,7 @@
         {
          "role": "tool",
          "tool_call_id": "call_t14n0",
-         "content": "Error: Unknown tool namespace 'opencode'.\n    at <program>:1:59"
+         "content": "[[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
         }
        ]
       }
@@ -4061,8 +4059,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#25",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -4113,13 +4111,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#26",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#26",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -4257,7 +4255,6 @@
        "assistantMessageID": "msg#26",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4267,6 +4264,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -4301,13 +4299,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#27",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#27",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -4408,7 +4406,6 @@
        "assistantMessageID": "msg#27",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4418,6 +4415,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -4468,7 +4466,7 @@
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: Error: Unknown tool namespace 'opencode'."
+         "content": "Tool said: [[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
         },
         {
          "role": "user",
@@ -4539,8 +4537,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#28",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -4591,13 +4589,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#29",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#29",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -4736,7 +4734,6 @@
        "assistantMessageID": "msg#29",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4746,6 +4743,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -4780,13 +4778,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#30",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#30",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -4887,7 +4885,6 @@
        "assistantMessageID": "msg#30",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4897,6 +4894,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -5018,8 +5016,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#31",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -5070,13 +5068,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#32",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#32",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -5215,7 +5213,6 @@
        "assistantMessageID": "msg#32",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5225,6 +5222,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -5259,13 +5257,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#33",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#33",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -5366,7 +5364,6 @@
        "assistantMessageID": "msg#33",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5376,6 +5373,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -5497,8 +5495,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#34",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -5549,13 +5547,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#35",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#35",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -5667,7 +5665,12 @@
        "content": [
         {
          "type": "text",
-         "text": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to you]\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+         "text": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]"
+        },
+        {
+         "type": "file",
+         "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+         "mime": "image/png"
         }
        ],
        "metadata": {
@@ -5733,7 +5736,6 @@
        "assistantMessageID": "msg#35",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5743,6 +5745,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -5777,13 +5780,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#36",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#36",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -5836,7 +5839,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#36",
        "ordinal": 0,
-       "delta": "Tool said: [{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to"
+       "delta": "You said: "
       }
      },
      {
@@ -5849,7 +5852,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#36",
        "ordinal": 0,
-       "text": "Tool said: [{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to"
+       "text": "You said: "
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -5884,7 +5887,6 @@
        "assistantMessageID": "msg#36",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5894,6 +5896,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -5973,7 +5976,18 @@
         {
          "role": "tool",
          "tool_call_id": "call_t22n0",
-         "content": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to you]\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+         "content": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]"
+        },
+        {
+         "role": "user",
+         "content": [
+          {
+           "type": "image_url",
+           "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+           }
+          }
+         ]
         }
        ]
       }
@@ -6015,8 +6029,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#37",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -6067,13 +6081,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#38",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#38",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -6216,7 +6230,6 @@
        "assistantMessageID": "msg#38",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6226,6 +6239,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -6260,13 +6274,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#39",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#39",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -6367,7 +6381,6 @@
        "assistantMessageID": "msg#39",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6377,6 +6390,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -6422,12 +6436,12 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 48,
+       "sameAsBefore": 49,
        "droppedFromBefore": 0,
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: [{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to"
+         "content": "You said: "
         },
         {
          "role": "user",
@@ -6436,7 +6450,7 @@
        ]
       },
       {
-       "sameAsBefore": 50,
+       "sameAsBefore": 51,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6498,8 +6512,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#40",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -6550,13 +6564,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#41",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#41",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -6775,7 +6789,6 @@
        "assistantMessageID": "msg#41",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6785,6 +6798,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -6819,13 +6833,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#42",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#42",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -6926,7 +6940,6 @@
        "assistantMessageID": "msg#42",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6936,6 +6949,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -6981,7 +6995,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 52,
+       "sameAsBefore": 53,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6995,7 +7009,7 @@
        ]
       },
       {
-       "sameAsBefore": 54,
+       "sameAsBefore": 55,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7029,7 +7043,7 @@
     {
      "do": "POST /api/session/ses#1/prompt",
      "send": {
-      "text": "DO execute {\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+      "text": "DO execute {\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
      },
      "status": 200,
      "got": {
@@ -7041,7 +7055,7 @@
        },
        "type": "user",
        "payload": {
-        "text": "DO execute {\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+        "text": "DO execute {\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
        },
        "delivery": "steer"
       }
@@ -7057,12 +7071,12 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#43",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
-         "text": "DO execute {\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+         "text": "DO execute {\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
         },
         "delivery": "steer"
        }
@@ -7109,13 +7123,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#44",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#44",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -7169,7 +7183,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#44",
        "id": "call_t28n0",
-       "text": "{\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+       "text": "{\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -7188,7 +7202,7 @@
        "assistantMessageID": "msg#44",
        "id": "call_t28n0",
        "input": {
-        "code": "return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \"my shapes\", uri: \"note://one\" })]"
+        "code": "return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \"my shapes\", uri: \"note://one\" })]"
        },
        "executed": false
       },
@@ -7233,11 +7247,11 @@
        "metadata": {
         "toolCalls": [
          {
-          "tool": "harness.list_mcp_resources",
+          "tool": "opencode.list_mcp_resources",
           "status": "completed"
          },
          {
-          "tool": "harness.read_mcp_resource",
+          "tool": "opencode.read_mcp_resource",
           "status": "completed",
           "input": {
            "server": "my shapes",
@@ -7266,7 +7280,6 @@
        "assistantMessageID": "msg#44",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7276,6 +7289,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -7310,13 +7324,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#45",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#45",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -7417,7 +7431,6 @@
        "assistantMessageID": "msg#45",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7427,6 +7440,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -7472,7 +7486,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 56,
+       "sameAsBefore": 57,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7481,12 +7495,12 @@
         },
         {
          "role": "user",
-         "content": "DO execute {\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+         "content": "DO execute {\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
         }
        ]
       },
       {
-       "sameAsBefore": 58,
+       "sameAsBefore": 59,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7498,7 +7512,7 @@
            "type": "function",
            "function": {
             "name": "execute",
-            "arguments": "{\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+            "arguments": "{\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
            }
           }
          ]
@@ -7520,7 +7534,7 @@
     {
      "do": "POST /api/session/ses#1/prompt",
      "send": {
-      "text": "DO execute {\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+      "text": "DO execute {\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
      },
      "status": 200,
      "got": {
@@ -7532,7 +7546,7 @@
        },
        "type": "user",
        "payload": {
-        "text": "DO execute {\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+        "text": "DO execute {\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
        },
        "delivery": "steer"
       }
@@ -7548,12 +7562,12 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#46",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
-         "text": "DO execute {\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+         "text": "DO execute {\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
         },
         "delivery": "steer"
        }
@@ -7600,13 +7614,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#47",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#47",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -7660,7 +7674,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#47",
        "id": "call_t30n0",
-       "text": "{\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+       "text": "{\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -7679,7 +7693,7 @@
        "assistantMessageID": "msg#47",
        "id": "call_t30n0",
        "input": {
-        "code": "return await tools.harness.read_mcp_resource({ server: \"nobody\", uri: \"note://one\" })"
+        "code": "return await tools.opencode.read_mcp_resource({ server: \"nobody\", uri: \"note://one\" })"
        },
        "executed": false
       },
@@ -7724,7 +7738,7 @@
        "metadata": {
         "toolCalls": [
          {
-          "tool": "harness.read_mcp_resource",
+          "tool": "opencode.read_mcp_resource",
           "status": "error",
           "input": {
            "server": "nobody",
@@ -7754,7 +7768,6 @@
        "assistantMessageID": "msg#47",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7764,6 +7777,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -7798,13 +7812,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#48",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#48",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -7905,7 +7919,6 @@
        "assistantMessageID": "msg#48",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7915,6 +7928,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -7960,7 +7974,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 60,
+       "sameAsBefore": 61,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7969,12 +7983,12 @@
         },
         {
          "role": "user",
-         "content": "DO execute {\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+         "content": "DO execute {\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
         }
        ]
       },
       {
-       "sameAsBefore": 62,
+       "sameAsBefore": 63,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7986,7 +8000,7 @@
            "type": "function",
            "function": {
             "name": "execute",
-            "arguments": "{\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+            "arguments": "{\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
            }
           }
          ]
@@ -8036,8 +8050,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#49",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -8088,13 +8102,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#50",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#50",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -8233,7 +8247,6 @@
        "assistantMessageID": "msg#50",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -8243,6 +8256,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -8277,13 +8291,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#51",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#51",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -8384,7 +8398,6 @@
        "assistantMessageID": "msg#51",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -8394,6 +8407,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -8439,7 +8453,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 64,
+       "sameAsBefore": 65,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -8453,7 +8467,7 @@
        ]
       },
       {
-       "sameAsBefore": 66,
+       "sameAsBefore": 67,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -8512,9 +8526,14 @@
     "hash": "sha256#2",
     "value": [
      {
-      "id": "thinkite",
-      "name": "Thinkite",
-      "description": "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+      "id": "opencode",
+      "name": "OpenCode",
+      "description": "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+     },
+     {
+      "id": "report",
+      "name": "Report",
+      "description": "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
      }
     ]
    },
@@ -8526,16 +8545,16 @@
       {
        "_tag": "namespace",
        "path": [
-        "harness"
+        "my_shapes"
        ],
-       "text": "- harness // Tools for reading MCP resources."
+       "text": "- my_shapes"
       },
       {
        "_tag": "namespace",
        "path": [
-        "my_shapes"
+        "opencode"
        ],
-       "text": "- my_shapes"
+       "text": "- opencode // Tools for reading MCP resources."
       }
      ]
     }
@@ -8548,17 +8567,17 @@
     "through_seq": 3,
     "initial_values": {
      "core/codemode": "sha256#1",
+     "core/skill-guidance": "sha256#2",
      "core/date": "sha256#3",
      "core/environment": "sha256#4",
-     "core/temp-dir": "sha256#5",
-     "core/skill-guidance": "sha256#2"
+     "core/temp-dir": "sha256#5"
     },
     "current_values": {
      "core/codemode": "sha256#1",
+     "core/skill-guidance": "sha256#2",
      "core/date": "sha256#3",
      "core/environment": "sha256#4",
-     "core/temp-dir": "sha256#5",
-     "core/skill-guidance": "sha256#2"
+     "core/temp-dir": "sha256#5"
     }
    }
   ],
@@ -10324,7 +10343,7 @@
      "time": {
       "created": "<time>"
      },
-     "text": "DO execute {\"code\":\"return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
+     "text": "DO execute {\"code\":\"return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \\\"my shapes\\\", uri: \\\"note://one\\\" })]\"}"
     }
    },
    {
@@ -10338,7 +10357,7 @@
      "time": {
       "created": "<time>"
      },
-     "text": "DO execute {\"code\":\"return await tools.harness.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
+     "text": "DO execute {\"code\":\"return await tools.opencode.read_mcp_resource({ server: \\\"nobody\\\", uri: \\\"note://one\\\" })\"}"
     }
    },
    {
@@ -10493,19 +10512,6 @@
     }
    },
    {
-    "message_id": "msg#24",
-    "session_id": "ses#1",
-    "ordinal": 0,
-    "type": "text",
-    "call_id": null,
-    "time_created": "<time>",
-    "time_updated": "<time>",
-    "data": {
-     "type": "text",
-     "text": "Tool said: Error: Unknown tool namespace 'opencode'."
-    }
-   },
-   {
     "message_id": "msg#12",
     "session_id": "ses#1",
     "ordinal": 0,
@@ -10515,7 +10521,7 @@
     "time_updated": "<time>",
     "data": {
      "type": "text",
-     "text": "Tool said: [[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+     "text": "Tool said: [[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
     }
    },
    {
@@ -10529,6 +10535,19 @@
     "data": {
      "type": "text",
      "text": "Tool said: [[\"Error\",\"Invalid input for tool 'search': SchemaError(Expected object)\"],[\"Error\",\"Invalid input for"
+    }
+   },
+   {
+    "message_id": "msg#24",
+    "session_id": "ses#1",
+    "ordinal": 0,
+    "type": "text",
+    "call_id": null,
+    "time_created": "<time>",
+    "time_updated": "<time>",
+    "data": {
+     "type": "text",
+     "text": "Tool said: [[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
     }
    },
    {
@@ -10554,7 +10573,7 @@
     "time_updated": "<time>",
     "data": {
      "type": "text",
-     "text": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+     "text": "Tool said: [[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
     }
    },
    {
@@ -10597,19 +10616,6 @@
     }
    },
    {
-    "message_id": "msg#36",
-    "session_id": "ses#1",
-    "ordinal": 0,
-    "type": "text",
-    "call_id": null,
-    "time_created": "<time>",
-    "time_updated": "<time>",
-    "data": {
-     "type": "text",
-     "text": "Tool said: [{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to"
-    }
-   },
-   {
     "message_id": "msg#42",
     "session_id": "ses#1",
     "ordinal": 0,
@@ -10632,7 +10638,7 @@
     "time_updated": "<time>",
     "data": {
      "type": "text",
-     "text": "Tool said: tools.harness.list_mcp_resources({"
+     "text": "Tool said: tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more"
     }
    },
    {
@@ -10649,6 +10655,19 @@
     }
    },
    {
+    "message_id": "msg#36",
+    "session_id": "ses#1",
+    "ordinal": 0,
+    "type": "text",
+    "call_id": null,
+    "time_created": "<time>",
+    "time_updated": "<time>",
+    "data": {
+     "type": "text",
+     "text": "You said: "
+    }
+   },
+   {
     "message_id": "msg#2",
     "session_id": "ses#1",
     "ordinal": 0,
@@ -10661,11 +10680,6 @@
      "id": "call_t0n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10674,7 +10688,7 @@
       "content": [
        {
         "type": "text",
-        "text": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.harness.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.harness.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\"],4,{\"offset\":10}]]"
+        "text": "[[\"users\",[\"tools.my_shapes.list_users\",\"tools.my_shapes.list_user_groups\",\"tools.opencode.list_mcp_resources\"],0,null],[\"list group\",[\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.opencode.list_mcp_resources\"],0,null],[\"delete issues\",[\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.createIssue\"],0,null],[\"term\",[],0,null],[\"tracker\",[\"tools.my_shapes.createIssue\"],0,null],[\"搜索\",[\"tools.my_shapes.____\"],0,null],[\"\",[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\",\"tools.my_shapes.echo\",\"tools.my_shapes.empty\",\"tools.my_shapes.fails\",\"tools.my_shapes.json\",\"tools.my_shapes.list_user_groups\",\"tools.my_shapes.list_users\",\"tools.my_shapes.picture\"],4,{\"offset\":10}]]"
        }
       ],
       "metadata": {
@@ -10731,6 +10745,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10747,11 +10766,6 @@
      "id": "call_t10n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10772,6 +10786,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10788,11 +10807,6 @@
      "id": "call_t12n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10809,6 +10823,11 @@
        "error": true,
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10825,11 +10844,6 @@
      "id": "call_t14n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10838,14 +10852,18 @@
       "content": [
        {
         "type": "text",
-        "text": "Error: Unknown tool namespace 'opencode'.\n    at <program>:1:59"
+        "text": "[[\"opencode\",\"my_shapes\"],[\"createIssue\",\"delete-issue\",\"echo\",\"empty\",\"fails\",\"json\",\"list_user_groups\",\"list_users\",\"picture\",\"plain\",\"slow\",\"____\"],[\"list_mcp_resources\",\"read_mcp_resource\"],\"function\",\"function\",\"function\"]"
        }
       ],
       "metadata": {
        "toolCalls": [],
-       "truncated": false,
-       "error": true
+       "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10862,11 +10880,6 @@
      "id": "call_t16n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10882,6 +10895,11 @@
        "toolCalls": [],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10898,11 +10916,6 @@
      "id": "call_t18n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10919,6 +10932,11 @@
        "error": true,
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10935,11 +10953,6 @@
      "id": "call_t20n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10956,6 +10969,11 @@
        "error": true,
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -10972,11 +10990,6 @@
      "id": "call_t22n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10985,7 +10998,12 @@
       "content": [
        {
         "type": "text",
-        "text": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\\n[Picture 1: image/png, 72 bytes; image(1) shows it to you]\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+        "text": "[{\"users\":[{\"id\":\"ada\",\"admin\":true},{\"id\":\"bob\"}]},{\"a\":[1,2]},\"one\\ntwo\",null,\"look\",{\"id\":4},{\"value\":{\"b\":1,\"a\":[null]}}]"
+       },
+       {
+        "type": "file",
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "mime": "image/png"
        }
       ],
       "metadata": {
@@ -11032,6 +11050,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11048,11 +11071,6 @@
      "id": "call_t24n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11073,6 +11091,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11089,11 +11112,6 @@
      "id": "call_t26n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11190,6 +11208,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11206,15 +11229,10 @@
      "id": "call_t28n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
-       "code": "return [await tools.harness.list_mcp_resources({}), await tools.harness.read_mcp_resource({ server: \"my shapes\", uri: \"note://one\" })]"
+       "code": "return [await tools.opencode.list_mcp_resources({}), await tools.opencode.read_mcp_resource({ server: \"my shapes\", uri: \"note://one\" })]"
       },
       "content": [
        {
@@ -11225,11 +11243,11 @@
       "metadata": {
        "toolCalls": [
         {
-         "tool": "harness.list_mcp_resources",
+         "tool": "opencode.list_mcp_resources",
          "status": "completed"
         },
         {
-         "tool": "harness.read_mcp_resource",
+         "tool": "opencode.read_mcp_resource",
          "status": "completed",
          "input": {
           "server": "my shapes",
@@ -11239,6 +11257,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11255,11 +11278,6 @@
      "id": "call_t2n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11290,6 +11308,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11306,15 +11329,10 @@
      "id": "call_t30n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
-       "code": "return await tools.harness.read_mcp_resource({ server: \"nobody\", uri: \"note://one\" })"
+       "code": "return await tools.opencode.read_mcp_resource({ server: \"nobody\", uri: \"note://one\" })"
       },
       "content": [
        {
@@ -11325,7 +11343,7 @@
       "metadata": {
        "toolCalls": [
         {
-         "tool": "harness.read_mcp_resource",
+         "tool": "opencode.read_mcp_resource",
          "status": "error",
          "input": {
           "server": "nobody",
@@ -11336,6 +11354,11 @@
        "error": true,
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11352,11 +11375,6 @@
      "id": "call_t32n0",
      "name": "my_shapes_json",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {},
@@ -11373,6 +11391,11 @@
       "metadata": {
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11389,11 +11412,6 @@
      "id": "call_t4n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11402,7 +11420,7 @@
       "content": [
        {
         "type": "text",
-        "text": "tools.harness.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.harness.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly.\ntools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment"
+        "text": "tools.my_shapes.____(): Promise<unknown> // 搜索聊天记录 and more\ntools.my_shapes.createIssue({\n  /** @minLength 1 @maxLength 80 */\n  title: string,\n  /** @format date */\n  \"due-date\"?: string | null,\n  kind?: \"bug\",\n  /** @deprecated */\n  old?: string,\n  owner: {\n    name: string,\n    boss?: unknown,\n  },\n  either?: string | number,\n  both?: {\n      a?: string,\n    } & ({\n      b?: string | null,\n    }),\n  /** Each value: How often. @integer @multipleOf 2 */\n  labels?: {\n    [key: string]: number,\n  },\n  anything?: unknown,\n  /** @minItems 1 @maxItems 3 */\n  many?: Array<unknown>,\n  nothing?: never,\n}): Promise<unknown> // Create an issue in the tracker */ really\ntools.my_shapes[\"delete-issue\"]({\n  id: number,\n}): Promise<unknown> // Delete an issue\ntools.my_shapes.echo({\n  value?: unknown,\n}): Promise<unknown> // Gives back what it got\ntools.my_shapes.empty(): Promise<unknown> // \ntools.my_shapes.fails(): Promise<unknown> // Fails with data\ntools.my_shapes.json(): Promise<unknown> // JSON as text\ntools.my_shapes.list_user_groups({\n  /**\n   * The user.\n   *\n   * By ID or name\n   * @pattern ^\\w+$\n   */\n  user: string,\n}): Promise<unknown> // List groups a user is in\ntools.my_shapes.list_users({\n  /** How many. @default 20 @integer @minimum 1 @maximum 100 */\n  limit?: number,\n  order?: \"asc\" | \"desc\",\n  /**\n   * @uniqueItems true\n   * Each item: @minLength 2\n   */\n  tags?: Array<string>,\n}): Promise<{\n  users: Array<{\n      id: string,\n      admin?: boolean,\n    }>,\n}> // List the users.\nWith every field.\ntools.my_shapes.picture(): Promise<unknown> // A picture\ntools.my_shapes.plain(): Promise<unknown> // Plain text\ntools.my_shapes.slow({\n  ms?: number,\n}): Promise<unknown> // Takes a moment\ntools.opencode.list_mcp_resources({\n  /** MCP server name as configured. Omit to list every server. */\n  server?: string,\n}): Promise<{\n  resources: Array<{\n      server: string,\n      name: string,\n      uri: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n  templates: Array<{\n      server: string,\n      name: string,\n      uriTemplate: string,\n      description?: string,\n      mimeType?: string,\n    }>,\n}> // List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading.\ntools.opencode.read_mcp_resource({\n  /** The server field of the discovered resource. */\n  server: string,\n  /** Exact resource URI from discovery, an expanded uriTemplate, or the user. */\n  uri: string,\n}): Promise<{\n  server: string,\n  uri: string,\n  contents: Array<{\n        type: \"text\",\n        uri: string,\n        text: string,\n        mimeType?: string,\n        _meta?: {},\n      } | {\n        type: \"blob\",\n        uri: string,\n        blob: string,\n        mimeType?: string,\n        _meta?: {},\n      }>,\n}> // Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly."
        }
       ],
       "metadata": {
@@ -11417,6 +11435,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11433,11 +11456,6 @@
      "id": "call_t6n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11446,7 +11464,7 @@
       "content": [
        {
         "type": "text",
-        "text": "[[[\"tools.harness.list_mcp_resources\",\"tools.harness.read_mcp_resource\",\"tools.my_shapes.____\"],11,{\"offset\":3}],[[\"tools.my_shapes.plain\",\"tools.my_shapes.slow\"],0,null],[[],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
+        "text": "[[[\"tools.my_shapes.____\",\"tools.my_shapes.createIssue\",\"tools.my_shapes[\\\"delete-issue\\\"]\"],11,{\"offset\":3}],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.opencode.list_mcp_resources\",\"tools.opencode.read_mcp_resource\"],0,null],[[\"tools.my_shapes.list_users\"],1,{\"offset\":1}],[[],0,null]]"
        }
       ],
       "metadata": {
@@ -11477,8 +11495,8 @@
          "tool": "search",
          "status": "completed",
          "input": {
-          "namespace": "tools.my_shapes",
           "query": "user",
+          "namespace": "tools.my_shapes",
           "limit": 1
          }
         },
@@ -11492,6 +11510,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -11508,11 +11531,6 @@
      "id": "call_t8n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -11564,6 +11582,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    }

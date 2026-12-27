@@ -1,12 +1,15 @@
+import { Database } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
 import { scenario } from "../lib/scenario"
 import { sleep } from "../lib/server"
 
+const connect = (t: any, integration: string, body: object) => t.call("POST", t.at(`/api/integration/${integration}/connect/key`), body)
+
 export default [
   scenario("models of the user", async (t) => {
     await t.step("settings of providers and models", async () => {
-      const file = path.join(t.server.home, "config/thinkite.json"), settings = JSON.parse(fs.readFileSync(file, "utf8"))
+      const file = path.join(t.server.home, "config/opencode.json"), settings = JSON.parse(fs.readFileSync(file, "utf8"))
       Object.assign(settings.providers, {
         anthropic: { settings: { apiKey: "x", timeout: 5000 }, headers: { "X-Own": "1" }, models: {
           "claude-opus-5-6": { name: "My Opus", limit: { output: 4096 }, variants: [{ id: "own", body: { a: 1 } }, { id: "high", settings: { b: 2 } }], cost: { input: 1, output: 2 } },
@@ -26,16 +29,56 @@ export default [
     })
   }),
 
+  scenario("what a key of OpenCode opens", async (t) => {
+    const asked: string[] = [], bill = { "x-opencode-org-id": "wrk_1" }
+    let answer: any = { providers: {
+      "opencode-go": { name: "OpenCode Go", headers: bill, models: {} },
+      opencode: { name: "Team / OpenCode", headers: bill, models: { "claude-opus-5": { disabled: true }, "gpt-5": { disabled: true } } },
+      routed: { name: "Routed", package: "@ai-sdk/openai-compatible", headers: bill, env: ["HOME"], models: { one: { name: "One", settings: { apiKey: "not-this", x: 1 } } } } },
+      model: "routed/one" }
+    // Tells what the key opens, and passes on what is said to the model.
+    const console = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, async fetch(request) {
+      const url = new URL(request.url), header = (name: string) => request.headers.get(name)
+      if (url.pathname.endsWith("/api/v2/config")) { asked.push(`${url.pathname} ${header("authorization")} ${header("x-org-id")}`); return answer ? Response.json(answer) : new Response("", { status: 404 }) }
+      asked.push(`${url.pathname} ${header("authorization")} ${header("x-opencode-org-id")}`)
+      return fetch(t.model.url + url.pathname.replace("/v1", ""), { method: request.method, headers: { "content-type": "application/json", "x-opencode-session": header("x-opencode-session") ?? "" }, body: await request.text() })
+    } })
+    const at = `http://127.0.0.1:${console.port}`; answer.providers.routed.settings = { baseURL: `${at}/v1`, apiKey: "nor-this" }
+    const account = (id: string, key: string, metadata: object, active: number) => {
+      const db = new Database(t.server.database, { readwrite: true })
+      db.query("INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) VALUES (?, 'opencode', ?, ?, ?, 1, 1)").run(id, id, JSON.stringify({ type: "key", key, metadata: { server: at, ...metadata } }), active); db.close()
+    }
+    const look = async () => {
+      t.note("asked", [...new Set(asked.splice(0))].sort())
+      const providers = await t.quiet("GET", t.at("/api/provider")), models = await t.quiet("GET", t.at("/api/model"))
+      for (const id of ["opencode", "opencode-go", "routed"]) {
+        t.note(id, providers.find((p: any) => p.id === id) ?? "is not there")
+        t.note(`models of ${id}`, models.filter((m: any) => m.providerID === id).map((m: any) => m.id).sort())
+      }
+      await t.call("GET", t.at("/api/model/default"))
+    }
+    await t.server.kill("SIGTERM"); account("cred_a", "sk-a", {}, 1); account("cred_b", "sk-b", { orgID: "wrk_b" }, 0); await t.server.start(); await t.quiet("GET", t.at("/api/provider"))
+    await t.step("its models are there", look)
+    await t.step("and work", async () => {
+      const id = await t.session("routed", { model: { providerID: "routed", id: "one" } }); await t.say(id, "say hi"); await t.idle(id); await t.history(id)
+      t.note("asked", [...new Set(asked.splice(0))].sort())
+    })
+    answer = undefined; await t.step("another account has none", async () => {
+      await t.call("POST", t.at("/api/credential/cred_b/activate")); await t.server.until("the models", async () => (await t.quiet("GET", t.at("/api/provider"))).find((p: any) => p.id === "opencode")?.name === "OpenCode"); await look()
+    })
+    console.stop(true)
+  }),
+
   scenario("agents and skills from files", async (t) => {
     await t.step("files", async () => {
       const write = (name: string, text: string) => { fs.mkdirSync(path.dirname(t.file(name)), { recursive: true }); fs.writeFileSync(t.file(name), text) }
-      write(".thinkite/agents/team/reader.md", "---\ndescription: Only reads\nmode: subagent\nmodel: fake/other\nvariant: high\ncolor: '#112233'\npermissions:\n  - { action: edit, resource: '~/x', effect: deny }\n---\n\nYou read.\n")
-      write(".thinkite/agent/old.md", "---\nname: older\ntemperature: 0.2\nmaxSteps: 4\ntools:\n  write: false\n  webfetch: true\npermission:\n  bash:\n    '*': ask\n    git status: allow\n  task: deny\n---\nOld one.\n")
-      write(".thinkite/modes/careful.md", "Take care.\n")
-      write(".thinkite/agents/broken.md", "---\nmode: sometimes\n---\nBroken.\n")
-      write(".thinkite/agents/build.md", "---\ndescription: My build\n---\nBuild well.\n")
-      write(".thinkite/skills/tidy/SKILL.md", "---\nname: Tidy\ndescription: Tidies\n---\nTidy up.\n")
-      write(".thinkite/skills/quiet/SKILL.md", "---\nname: Quiet\ndisable-model-invocation: true\n---\nHush.\n")
+      write(".opencode/agents/team/reader.md", "---\ndescription: Only reads\nmode: subagent\nmodel: fake/other\nvariant: high\ncolor: '#112233'\npermissions:\n  - { action: edit, resource: '~/x', effect: deny }\n---\n\nYou read.\n")
+      write(".opencode/agent/old.md", "---\nname: older\ntemperature: 0.2\nmaxSteps: 4\ntools:\n  write: false\n  webfetch: true\npermission:\n  bash:\n    '*': ask\n    git status: allow\n  task: deny\n---\nOld one.\n")
+      write(".opencode/modes/careful.md", "Take care.\n")
+      write(".opencode/agents/broken.md", "---\nmode: sometimes\n---\nBroken.\n")
+      write(".opencode/agents/build.md", "---\ndescription: My build\n---\nBuild well.\n")
+      write(".opencode/skills/tidy/SKILL.md", "---\nname: Tidy\ndescription: Tidies\n---\nTidy up.\n")
+      write(".opencode/skills/quiet/SKILL.md", "---\nname: Quiet\ndisable-model-invocation: true\n---\nHush.\n")
       await t.server.until("the agents", async () => (await t.quiet("GET", t.at("/api/agent"))).some((a: any) => a.id === "careful"))
       await t.server.until("the skills", async () => (await t.quiet("GET", t.at("/api/skill"))).some((s: any) => s.id === "tidy"))
       const agents = await t.quiet("GET", t.at("/api/agent"))
@@ -64,19 +107,38 @@ export default [
       const id = `cred_${"0".repeat(12)}${"a".repeat(14)}`
       await t.call("PATCH", `/api/credential/${id}`, { label: "x" }); await t.call("POST", `/api/credential/${id}/activate`); await t.call("DELETE", `/api/credential/${id}`)
     })
+    await t.step("an outside login", async () => {
+      await t.call("POST", t.at("/api/integration/amazon-bedrock/connect/external"), { methodID: "nothing" })
+      const method = (await t.quiet("GET", t.at("/api/integration/amazon-bedrock"))).methods.find((m: any) => m.type === "external")
+      await t.call("POST", t.at("/api/integration/amazon-bedrock/connect/external"), { methodID: method.id, label: "Work" })
+      t.note("connections", await connections("amazon-bedrock"))
+    })
     await t.step("logins that do not fit", async () => {
       const connect = (integration: string, kind: string, body: object) => t.call("POST", t.at(`/api/integration/${integration}/connect/${kind}`), body)
-      await connect("nobody", "key", { key: "x" }); await connect("amazon-bedrock", "key", { key: "x" }); await connect("deepseek", "key", {})
+      await connect("nobody", "key", { key: "x" }); await connect("deepseek", "key", {}); await connect("deepseek", "key", { key: "x", answer: { a: "b" } })
+      await connect("azure", "key", { key: "x" }); await connect("azure", "key", { key: "x", answer: { resourceName: "models", other: "y" } })
+      await connect("amazon-bedrock", "external", { methodID: "aws-profile", answer: { profile: " " } })
+      await connect("deepseek", "command", { methodID: "login" }); await connect("nobody", "command", { methodID: "login" })
+      await t.call("GET", t.at("/api/integration/deepseek/connect/command/con_1")); await t.call("DELETE", t.at("/api/integration/deepseek/connect/command/con_1"))
+    })
+    await t.step("an account with a form", async () => {
+      await connect(t, "azure", { key: "sk-azure", answer: { resourceName: "models" } })
+      await t.server.until("its models", async () => (await t.quiet("GET", t.at("/api/provider"))).some((p: any) => p.id === "azure"))
+      t.note("connections", await connections("azure")); await t.call("GET", t.at("/api/provider/azure"))
+    })
+    await t.step("a login by command", async () => {
+      const base = "/api/integration/deepseek/connect/command", none = `con_${"0".repeat(12)}${"a".repeat(14)}`
+      await t.call("POST", t.at(base), { methodID: "nothing" }); await t.call("GET", t.at(`${base}/${none}`)); await t.call("DELETE", t.at(`${base}/${none}`))
     })
   }),
 
   scenario("settings", async (t) => {
-    const file = () => t.note("file", JSON.parse(fs.readFileSync(path.join(t.server.home, "config/thinkite.json"), "utf8")).shell ?? null)
+    const file = () => t.note("file", JSON.parse(fs.readFileSync(path.join(t.server.home, "config/opencode.json"), "utf8")).shell ?? null)
     await t.step("change one", async () => { await t.call("PATCH", t.at("/api/experimental/config"), { shell: "/bin/zsh" }); file(); await t.call("GET", t.at("/api/config")) })
     await t.step("clear it", async () => { await t.call("PATCH", t.at("/api/experimental/config"), { shell: null }); file() })
     await t.step("a value that does not fit", async () => { await t.call("PATCH", t.at("/api/experimental/config"), { shell: 5 }); file() })
     await t.step("changed on disk", async () => {
-      const at = path.join(t.server.home, "config/thinkite.json"), config = JSON.parse(fs.readFileSync(at, "utf8"))
+      const at = path.join(t.server.home, "config/opencode.json"), config = JSON.parse(fs.readFileSync(at, "utf8"))
       const id = await t.session("reload")
       fs.writeFileSync(at, JSON.stringify({ ...config, permissions: [{ action: "shell", resource: "*", effect: "allow" }] }))
       await t.server.until("the new rules", async () => JSON.stringify(await t.quiet("GET", t.at("/api/config"))).includes('"effect":"allow"')); await t.quietEvents(500)
@@ -89,6 +151,7 @@ export default [
       const { status, body } = await t.server.fetch("POST", t.at("/api/plugin/check"), {})
       t.note("checked", { status, plugins: body.data.filter((p: any) => p.source.type !== "builtin") })
       await t.call("POST", t.at("/api/plugin/check"), { target: "no-such-plugin" })
+      await t.call("POST", t.at("/api/plugin/update"), { targets: [] }); await t.call("POST", t.at("/api/plugin/update"), { targets: ["no-such-plugin"] })
     })
     await t.step("search without a provider", async () => { await t.call("POST", t.at("/api/websearch"), { query: "x", providerID: "nobody" }); await t.call("POST", t.at("/api/websearch"), {}) })
   }),
@@ -113,7 +176,7 @@ export default [
     const base = `http://127.0.0.1:${site.port}`
     try {
       const id = await t.session()
-      const file = path.join(t.server.home, "config/thinkite.json"), settings = JSON.parse(fs.readFileSync(file, "utf8"))
+      const file = path.join(t.server.home, "config/opencode.json"), settings = JSON.parse(fs.readFileSync(file, "utf8"))
       settings.permissions.push({ action: "webfetch", resource: "*/forbidden/*", effect: "deny" }, { action: "webfetch", resource: "*/plain", effect: "ask" })
       fs.writeFileSync(file, JSON.stringify(settings))
       await t.server.until("the rules", async () => JSON.stringify(await t.quiet("GET", t.at("/api/config"))).includes("forbidden"))
@@ -153,7 +216,7 @@ export default [
   scenario("lists that change", async (t) => {
     const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text) }
     const own = (name: string) => path.join(t.server.home, "config", name)
-    const settings = (change: object) => write(own("thinkite.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(own("thinkite.json"), "utf8")), ...change }))
+    const settings = (change: object) => write(own("opencode.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(own("opencode.json"), "utf8")), ...change }))
     const show = async (kind: string) => t.note(`${kind}s`, (await t.quiet("GET", t.at(`/api/${kind}`))).map((x: any) => [x.id ?? x.name, x.description]))
     // A client hears of a change in a list that it has read.
     for (const kind of ["agent", "command", "skill"]) await show(kind)

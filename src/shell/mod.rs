@@ -48,7 +48,7 @@ const ENVIRONMENT: &[(&str, &str)] = &[
     ("CARGO_TERM_PROGRESS_WHEN", "never"),
     ("PIP_NO_INPUT", "1"),
     ("PIP_PROGRESS_BAR", "off"),
-    ("THINKITE_TERMINAL", "1"),
+    ("OPENCODE_TERMINAL", "1"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

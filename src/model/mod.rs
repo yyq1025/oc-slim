@@ -2,15 +2,15 @@
 
 mod build;
 mod catalog;
-pub mod custom;
+mod cloud;
 pub mod failure;
 mod feed;
 pub mod info;
-mod lists;
 mod package;
 mod shelf;
 mod source;
 mod variants;
+mod workspace;
 
 use std::fmt;
 use std::time::Duration;
@@ -18,6 +18,7 @@ use std::time::Duration;
 use opencode_ai as ai;
 
 use crate::run::Estimate;
+use crate::session::message::Reader;
 use crate::session::{Model, Tokens};
 pub use catalog::Catalog;
 pub use feed::Models;
@@ -36,6 +37,7 @@ pub struct Chosen {
     /// The account that pays, unless the key comes from somewhere else.
     pub account: Option<String>,
     pub name: String,
+    pub family: Option<String>,
     /// It changes files with patches instead of single edits.
     pub patches: bool,
     pub handle: ai::Model,
@@ -89,9 +91,9 @@ impl Chosen {
         format!("{provider}/{id}/{}", self.handle.base_url().unwrap_or_default())
     }
 
-    /// Whether OpenCode runs it.
-    pub fn is_opencode(&self) -> bool {
-        self.handle.base_url().is_some_and(build::is_opencode)
+    /// This model as a reader of a conversation.
+    pub fn reader(&self) -> Reader {
+        Reader::Model { model: self.reference.clone(), account: self.account.clone() }
     }
 
     /// How much the model may write, as a request says it. OpenAI is not told, because it takes that from the budget of

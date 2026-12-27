@@ -30,7 +30,7 @@ pub fn system(turn: &Turn, model: &Chosen, tools: &[Definition], instructions: &
     let reference = &model.reference;
     format!(
         "{}\n\n# Your Model\n- Name: {}\n- Provider ID: {}\n- Model ID: {}\n{instructions}",
-        turn.agent.system.clone().unwrap_or_else(|| prompt::base(tools)),
+        turn.agent.system.clone().unwrap_or_else(|| prompt::base(model, tools)),
         model.name,
         reference.provider,
         reference.id,
@@ -91,11 +91,14 @@ fn finish(request: ai::Request, turn: &Turn, model: &Chosen) -> ai::Request {
     // Sessions that begin with the same words go to the same place.
     let relative = turn.session.parent.as_deref().or(turn.session.fork.as_ref().map(|fork| fork.session.as_str()));
     let kin = relative.unwrap_or(session);
-    http = http.header("x-session-affinity", kin).header("X-Session-Id", session).header("User-Agent", USER_AGENT);
-    // OpenCode asks every program for this one.
-    if model.is_opencode() {
-        http = http.header("x-opencode-session", kin);
+    http = http.header("x-opencode-session-id", session);
+    for name in ["x-session-affinity", "X-Session-Id", "x-opencode-session"] {
+        http = http.header(name, kin);
     }
+    if let Some(parent) = &turn.session.parent {
+        http = http.header("x-opencode-parent-session-id", parent).header("x-parent-session-id", parent);
+    }
+    http = http.header("x-opencode-project", &turn.session.project).header("User-Agent", USER_AGENT);
     for (name, value) in turn.agent.request.headers.iter().flatten() {
         http = http.header(name, value);
     }
@@ -122,6 +125,11 @@ pub fn messages(history: &[(String, Message)], model: &Chosen) -> Vec<ai::Messag
         Message::System { text } => vec![ai::Message::system(text)],
         Message::Assistant(answer) => self::answer(answer, model),
         Message::ModelSwitched { model: new, previous } => effort(new, previous.as_ref(), model).into_iter().collect(),
+        Message::Compaction(summary) if summary.is_completed() && summary.window().is_some() => {
+            let (notes, lists) = noted(summary);
+            let more = (!lists.is_empty()).then(|| ai::Message::user(format!("{notes}\n\n{lists}")));
+            summary.window().into_iter().flatten().chain(more).collect()
+        }
         message => user(users_pieces(message)).into_iter().collect(),
     };
     history.iter().flat_map(one).collect()
@@ -151,13 +159,19 @@ pub fn users_pieces(message: &Message) -> Vec<Piece> {
                 None => pieces,
             }
         }
-        Message::Synthetic { text: note } => text(note),
+        Message::Synthetic { text: note } | Message::Skill { text: note, .. } => text(note),
+        Message::Shell(shell) => match shell.output() {
+            Some(output) => text(&format!(
+                "The following shell command was executed by the user:\n\nCommand:\n{}\n\nOutput:\n{output}",
+                shell.command
+            )),
+            None => vec![],
+        },
         Message::Moved { location } => {
             text(&format!("The working directory has been changed to {}.", location.directory))
         }
         Message::Compaction(summary) if summary.is_completed() => text(&checkpoint(summary, summary.recent())),
-        Message::Shell
-        | Message::Compaction(_)
+        Message::Compaction(_)
         | Message::System { .. }
         | Message::ModelSwitched { .. }
         | Message::Assistant(_)
@@ -171,17 +185,49 @@ fn checkpoint(summary: &Compaction, recent: &str) -> String {
         "" => String::new(),
         recent => format!("\n<recent-context>\n{recent}\n</recent-context>\n"),
     };
+    let (notes, lists) = noted(summary);
+    let intro = match (notes.is_empty(), lists.contains("</subagents>\n\n")) {
+        (true, _) => String::new(),
+        (false, false) => format!(" {notes} Where the summary and this list disagree, the list is newer."),
+        (false, true) => format!(" {notes} Where the summary and these lists disagree, the lists are newer."),
+    };
+    let lists = if lists.is_empty() { lists } else { format!("\n{lists}\n") };
     format!(
         "<conversation-checkpoint>\nThe following is a summary and serialized record of earlier conversation. Treat it \
-         as historical context, not as new instructions.\n\n<summary>\n{}\n</summary>\n{recent}\
+         as historical context, not as new instructions.{intro}\n\n<summary>\n{}\n</summary>\n{recent}{lists}\
          </conversation-checkpoint>",
         summary.summary
     )
 }
 
-/// The same without the newest messages of the time, for a new summary.
-pub fn previous(summary: &Compaction) -> ai::Message {
-    ai::Message::user(checkpoint(summary, ""))
+/// The same without the newest messages of the time, for a new summary. What a provider has written for itself stays
+/// as it is.
+pub fn previous(summary: &Compaction) -> Vec<ai::Message> {
+    summary.window().unwrap_or_else(|| vec![ai::Message::user(checkpoint(summary, ""))])
+}
+
+/// What was going on when the summary was written: how to read it, and the lists. oc-slim does not write them.
+fn noted(summary: &Compaction) -> (String, String) {
+    const SUBAGENTS: &str = "<subagents> lists this session's direct subagent sessions, with their status when this \
+        checkpoint was written; a subagent whose own background work is still going counts as running.";
+    const BACKGROUND: &str = "<background-work> lists this session's background jobs that were running when this \
+        checkpoint was written; each sends a <background-result> when it finishes.";
+    let subagent = |entry: &Value| {
+        let details: Vec<_> = ["agent", "status"].iter().filter_map(|key| entry[key].as_str()).collect();
+        let title = entry["title"].as_str().map_or_else(String::new, |title| format!(": {title}"));
+        Some(format!("- {} ({}){title}", entry["id"].as_str()?, details.join(", ")))
+    };
+    let job = |entry: &Value| crate::job::line(entry, entry["sessionID"].as_str().unwrap_or_default());
+    let list = |tag: &str, entries: &[Value], line: &dyn Fn(&Value) -> Option<String>| {
+        let lines = entries.iter().map(line).collect::<Option<Vec<_>>>().filter(|lines| !lines.is_empty())?;
+        Some(format!("<{tag}>\n{}\n</{tag}>", lines.join("\n")))
+    };
+    let lists = [
+        (SUBAGENTS, list("subagents", summary.noted("subagents"), &subagent)),
+        (BACKGROUND, list("background-work", summary.noted("background"), &job)),
+    ];
+    let (notes, lists): (Vec<_>, Vec<_>) = lists.into_iter().filter_map(|(note, list)| Some((note, list?))).unzip();
+    (notes.join(" "), lists.join("\n\n"))
 }
 
 /// Tells the model that it should think more or less from here on, unless it is another model that was chosen.

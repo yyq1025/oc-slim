@@ -34,8 +34,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#1",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -64,12 +64,12 @@
      },
      {
       "created": "<time>",
-      "type": "session.instructions.updated",
       "metadata": {
        "instructions": {
         "initial": true
        }
       },
+      "type": "session.instructions.updated",
       "location": {
        "directory": "<root>/project"
       },
@@ -113,13 +113,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#2",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#2",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -302,7 +302,6 @@
        "assistantMessageID": "msg#2",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -312,6 +311,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -346,13 +346,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#3",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#3",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -453,7 +453,6 @@
        "assistantMessageID": "msg#3",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -463,6 +462,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -522,7 +522,6 @@
         "grep",
         "question",
         "read",
-        "server",
         "shell",
         "skill",
         "subagent",
@@ -605,8 +604,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#4",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -657,13 +656,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#5",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#5",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -824,7 +823,6 @@
        "assistantMessageID": "msg#5",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -834,6 +832,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -868,13 +867,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#6",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#6",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -975,7 +974,6 @@
        "assistantMessageID": "msg#6",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -985,6 +983,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1106,8 +1105,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#7",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -1158,13 +1157,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#8",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#8",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1276,7 +1275,13 @@
        "content": [
         {
          "type": "text",
-         "text": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+         "text": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+        },
+        {
+         "type": "file",
+         "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+         "mime": "image/png",
+         "name": "dot.png"
         }
        ],
        "metadata": {
@@ -1313,7 +1318,6 @@
        "assistantMessageID": "msg#8",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1323,6 +1327,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1357,13 +1362,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#9",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#9",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1416,7 +1421,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#9",
        "ordinal": 0,
-       "delta": "Tool said: [\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+       "delta": "You said: "
       }
      },
      {
@@ -1429,7 +1434,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#9",
        "ordinal": 0,
-       "text": "Tool said: [\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+       "text": "You said: "
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -1464,7 +1469,6 @@
        "assistantMessageID": "msg#9",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1474,6 +1478,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1553,7 +1558,18 @@
         {
          "role": "tool",
          "tool_call_id": "call_t4n0",
-         "content": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+         "content": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+        },
+        {
+         "role": "user",
+         "content": [
+          {
+           "type": "image_url",
+           "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+           }
+          }
+         ]
         }
        ]
       }
@@ -1595,8 +1611,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#10",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -1647,13 +1663,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#11",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#11",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1822,7 +1838,6 @@
        "assistantMessageID": "msg#11",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1832,6 +1847,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -1866,13 +1882,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#12",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#12",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -1973,7 +1989,6 @@
        "assistantMessageID": "msg#12",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -1983,6 +1998,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2028,12 +2044,12 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 12,
+       "sameAsBefore": 13,
        "droppedFromBefore": 0,
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: [\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+         "content": "You said: "
         },
         {
          "role": "user",
@@ -2042,7 +2058,7 @@
        ]
       },
       {
-       "sameAsBefore": 14,
+       "sameAsBefore": 15,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -2104,8 +2120,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#13",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -2156,13 +2172,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#14",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#14",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2360,7 +2376,6 @@
        "assistantMessageID": "msg#14",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2370,6 +2385,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2404,13 +2420,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#15",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#15",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2511,7 +2527,6 @@
        "assistantMessageID": "msg#15",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2521,6 +2536,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#1",
        "files": []
       },
@@ -2566,7 +2582,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 16,
+       "sameAsBefore": 17,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -2580,7 +2596,7 @@
        ]
       },
       {
-       "sameAsBefore": 18,
+       "sameAsBefore": 19,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -2642,8 +2658,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#16",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -2694,13 +2710,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#17",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#17",
        "snapshot": "sha#1",
        "started": "<time>"
       },
@@ -2846,10 +2862,10 @@
         "files": [
          {
           "file": "new.txt",
-          "patch": "Index: new.txt\n===================================================================\n--- new.txt\n+++ new.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n",
           "status": "added",
           "additions": 2,
-          "deletions": 0
+          "deletions": 0,
+          "patch": "Index: new.txt\n===================================================================\n--- new.txt\n+++ new.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n"
          },
          {
           "file": "new.txt",
@@ -2857,10 +2873,10 @@
          },
          {
           "file": "a.txt",
-          "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n",
-          "status": "modified",
           "additions": 1,
-          "deletions": 1
+          "deletions": 1,
+          "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n",
+          "status": "modified"
          }
         ],
         "truncated": false
@@ -2884,7 +2900,6 @@
        "assistantMessageID": "msg#17",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -2894,6 +2909,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": [
         "a.txt",
@@ -2931,13 +2947,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#18",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#18",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -3038,7 +3054,6 @@
        "assistantMessageID": "msg#18",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3048,6 +3063,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -3093,7 +3109,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 20,
+       "sameAsBefore": 21,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -3107,7 +3123,7 @@
        ]
       },
       {
-       "sameAsBefore": 22,
+       "sameAsBefore": 23,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -3169,8 +3185,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#19",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -3221,13 +3237,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#20",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#20",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -3339,7 +3355,7 @@
        "content": [
         {
          "type": "text",
-         "text": "{\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.thinkite/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
+         "text": "{\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.opencode/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
         }
        ],
        "metadata": {
@@ -3352,7 +3368,7 @@
           },
           "metadata": {
            "name": "tidy",
-           "directory": "<root>/project/.thinkite/skills/tidy"
+           "directory": "<root>/project/.opencode/skills/tidy"
           }
          }
         ],
@@ -3377,7 +3393,6 @@
        "assistantMessageID": "msg#20",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3387,6 +3402,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -3421,13 +3437,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#21",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#21",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -3480,7 +3496,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#21",
        "ordinal": 0,
-       "delta": "Tool said: {\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
+       "delta": "Tool said: {\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
       }
      },
      {
@@ -3493,7 +3509,7 @@
        "sessionID": "ses#1",
        "assistantMessageID": "msg#21",
        "ordinal": 0,
-       "text": "Tool said: {\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
+       "text": "Tool said: {\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
       },
       "durable": {
        "aggregateID": "ses#1",
@@ -3528,7 +3544,6 @@
        "assistantMessageID": "msg#21",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3538,6 +3553,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -3583,7 +3599,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 24,
+       "sameAsBefore": 25,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -3597,7 +3613,7 @@
        ]
       },
       {
-       "sameAsBefore": 26,
+       "sameAsBefore": 27,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -3617,7 +3633,7 @@
         {
          "role": "tool",
          "tool_call_id": "call_t12n0",
-         "content": "{\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.thinkite/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
+         "content": "{\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.opencode/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
         }
        ]
       }
@@ -3659,8 +3675,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#22",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -3711,13 +3727,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#23",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#23",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -3824,6 +3840,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#1",
         "sessionID": "ses#1",
         "status": "completed",
@@ -3832,7 +3849,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#1",
         "command": "echo out; echo err >&2"
        }
@@ -3885,7 +3901,6 @@
        "assistantMessageID": "msg#23",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -3895,6 +3910,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -3929,13 +3945,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#24",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#24",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -4036,7 +4052,6 @@
        "assistantMessageID": "msg#24",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4046,6 +4061,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -4119,8 +4135,8 @@
       },
       "data": {
        "id": "sh#1",
-       "status": "exited",
-       "exit": 0
+       "exit": 0,
+       "status": "exited"
       }
      }
     ]
@@ -4130,12 +4146,12 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 28,
+       "sameAsBefore": 29,
        "droppedFromBefore": 0,
        "messages": [
         {
          "role": "assistant",
-         "content": "Tool said: {\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
+         "content": "Tool said: {\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
         },
         {
          "role": "user",
@@ -4144,7 +4160,7 @@
        ]
       },
       {
-       "sameAsBefore": 30,
+       "sameAsBefore": 31,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -4206,8 +4222,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#25",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -4258,13 +4274,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#26",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#26",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -4371,6 +4387,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#2",
         "sessionID": "ses#1",
         "status": "completed",
@@ -4379,7 +4396,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#2",
         "command": "kill -9 $$"
        }
@@ -4432,7 +4448,6 @@
        "assistantMessageID": "msg#26",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4442,6 +4457,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -4476,13 +4492,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#27",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#27",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -4583,7 +4599,6 @@
        "assistantMessageID": "msg#27",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4593,6 +4608,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -4676,7 +4692,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 32,
+       "sameAsBefore": 33,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -4690,7 +4706,7 @@
        ]
       },
       {
-       "sameAsBefore": 34,
+       "sameAsBefore": 35,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -4752,8 +4768,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#28",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -4804,13 +4820,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#29",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#29",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -4917,6 +4933,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#3",
         "sessionID": "ses#1",
         "status": "completed",
@@ -4925,7 +4942,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#3",
         "command": "seq 1 30000"
        }
@@ -4978,7 +4994,6 @@
        "assistantMessageID": "msg#29",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -4988,6 +5003,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -5022,13 +5038,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#30",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#30",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -5129,7 +5145,6 @@
        "assistantMessageID": "msg#30",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5139,6 +5154,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -5212,8 +5228,8 @@
       },
       "data": {
        "id": "sh#3",
-       "status": "exited",
-       "exit": 0
+       "exit": 0,
+       "status": "exited"
       }
      }
     ]
@@ -5223,7 +5239,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 36,
+       "sameAsBefore": 37,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -5237,7 +5253,7 @@
        ]
       },
       {
-       "sameAsBefore": 38,
+       "sameAsBefore": 39,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -5299,8 +5315,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#31",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -5351,13 +5367,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#32",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#32",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -5464,6 +5480,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#4",
         "sessionID": "ses#1",
         "status": "completed",
@@ -5472,7 +5489,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#4",
         "command": "ls | head -2"
        }
@@ -5526,7 +5542,6 @@
        "assistantMessageID": "msg#32",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5536,6 +5551,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -5570,13 +5586,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#33",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#33",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -5677,7 +5693,6 @@
        "assistantMessageID": "msg#33",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -5687,6 +5702,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -5760,8 +5776,8 @@
       },
       "data": {
        "id": "sh#4",
-       "status": "exited",
-       "exit": 0
+       "exit": 0,
+       "status": "exited"
       }
      }
     ]
@@ -5771,7 +5787,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 40,
+       "sameAsBefore": 41,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -5785,7 +5801,7 @@
        ]
       },
       {
-       "sameAsBefore": 42,
+       "sameAsBefore": 43,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -5847,8 +5863,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#34",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -5899,13 +5915,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#35",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#35",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -6012,6 +6028,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#5",
         "sessionID": "ses#1",
         "status": "completed",
@@ -6020,7 +6037,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#5",
         "command": "echo begun; sleep 5"
        }
@@ -6074,7 +6090,6 @@
        "assistantMessageID": "msg#35",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6084,6 +6099,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -6118,13 +6134,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#36",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#36",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -6225,7 +6241,6 @@
        "assistantMessageID": "msg#36",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6235,6 +6250,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -6318,7 +6334,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 44,
+       "sameAsBefore": 45,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6332,7 +6348,7 @@
        ]
       },
       {
-       "sameAsBefore": 46,
+       "sameAsBefore": 47,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6394,8 +6410,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#37",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -6446,13 +6462,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#38",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#38",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -6559,6 +6575,7 @@
       },
       "data": {
        "info": {
+        "kind": "shell",
         "id": "sh#6",
         "sessionID": "ses#1",
         "status": "completed",
@@ -6567,7 +6584,6 @@
          "started": "<time>",
          "completed": "<time>"
         },
-        "kind": "shell",
         "shellID": "sh#6",
         "command": "sleep 5"
        }
@@ -6622,7 +6638,6 @@
        "assistantMessageID": "msg#38",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6632,6 +6647,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -6666,13 +6682,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#39",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#39",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -6773,7 +6789,6 @@
        "assistantMessageID": "msg#39",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -6783,6 +6798,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -6866,7 +6882,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 48,
+       "sameAsBefore": 49,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6880,7 +6896,7 @@
        ]
       },
       {
-       "sameAsBefore": 50,
+       "sameAsBefore": 51,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -6942,8 +6958,8 @@
        "directory": "<root>/project"
       },
       "data": {
-       "sessionID": "ses#1",
        "inboxID": "msg#40",
+       "sessionID": "ses#1",
        "item": {
         "type": "user",
         "payload": {
@@ -6994,13 +7010,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#41",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#41",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -7173,7 +7189,6 @@
        "assistantMessageID": "msg#41",
        "finish": "tool-calls",
        "rawFinish": "tool_calls",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7183,6 +7198,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -7217,13 +7233,13 @@
       },
       "data": {
        "sessionID": "ses#1",
-       "assistantMessageID": "msg#42",
        "agent": "build",
        "model": {
         "id": "fake",
         "providerID": "fake",
         "variant": "default"
        },
+       "assistantMessageID": "msg#42",
        "snapshot": "sha#2",
        "started": "<time>"
       },
@@ -7324,7 +7340,6 @@
        "assistantMessageID": "msg#42",
        "finish": "stop",
        "rawFinish": "stop",
-       "cost": 0,
        "tokens": {
         "input": 10,
         "output": 5,
@@ -7334,6 +7349,7 @@
          "write": 0
         }
        },
+       "cost": 0,
        "snapshot": "sha#2",
        "files": []
       },
@@ -7379,7 +7395,7 @@
      "from": "ses#1 turn",
      "requests": [
       {
-       "sameAsBefore": 52,
+       "sameAsBefore": 53,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7393,7 +7409,7 @@
        ]
       },
       {
-       "sameAsBefore": 54,
+       "sameAsBefore": 55,
        "droppedFromBefore": 0,
        "messages": [
         {
@@ -7452,9 +7468,14 @@
     "hash": "sha256#2",
     "value": [
      {
-      "id": "thinkite",
-      "name": "Thinkite",
-      "description": "How Thinkite itself is set up: its settings files, MCP servers, skills, commands, agents, permissions and instructions. Use this skill before you answer a question about Thinkite or change its settings."
+      "id": "opencode",
+      "name": "OpenCode",
+      "description": "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+     },
+     {
+      "id": "report",
+      "name": "Report",
+      "description": "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
      },
      {
       "id": "tidy",
@@ -7471,9 +7492,9 @@
       {
        "_tag": "namespace",
        "path": [
-        "harness"
+        "opencode"
        ],
-       "text": "- harness // Tools for reading MCP resources."
+       "text": "- opencode // Tools for reading MCP resources."
       }
      ]
     }
@@ -9123,19 +9144,6 @@
     }
    },
    {
-    "message_id": "msg#9",
-    "session_id": "ses#1",
-    "ordinal": 0,
-    "type": "text",
-    "call_id": null,
-    "time_created": "<time>",
-    "time_updated": "<time>",
-    "data": {
-     "type": "text",
-     "text": "Tool said: [\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
-    }
-   },
-   {
     "message_id": "msg#6",
     "session_id": "ses#1",
     "ordinal": 0,
@@ -9197,7 +9205,7 @@
     "time_updated": "<time>",
     "data": {
      "type": "text",
-     "text": "Tool said: {\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
+     "text": "Tool said: {\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this"
     }
    },
    {
@@ -9227,6 +9235,19 @@
     }
    },
    {
+    "message_id": "msg#9",
+    "session_id": "ses#1",
+    "ordinal": 0,
+    "type": "text",
+    "call_id": null,
+    "time_created": "<time>",
+    "time_updated": "<time>",
+    "data": {
+     "type": "text",
+     "text": "You said: "
+    }
+   },
+   {
     "message_id": "msg#2",
     "session_id": "ses#1",
     "ordinal": 0,
@@ -9239,11 +9260,6 @@
      "id": "call_t0n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9304,6 +9320,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9320,11 +9341,6 @@
      "id": "call_t10n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9367,10 +9383,10 @@
        "files": [
         {
          "file": "new.txt",
-         "patch": "Index: new.txt\n===================================================================\n--- new.txt\n+++ new.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n",
          "status": "added",
          "additions": 2,
-         "deletions": 0
+         "deletions": 0,
+         "patch": "Index: new.txt\n===================================================================\n--- new.txt\n+++ new.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n"
         },
         {
          "file": "new.txt",
@@ -9378,14 +9394,19 @@
         },
         {
          "file": "a.txt",
-         "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n",
-         "status": "modified",
          "additions": 1,
-         "deletions": 1
+         "deletions": 1,
+         "patch": "Index: a.txt\n===================================================================\n--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n",
+         "status": "modified"
         }
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9402,11 +9423,6 @@
      "id": "call_t12n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9415,7 +9431,7 @@
       "content": [
        {
         "type": "text",
-        "text": "{\"directory\":\"<root>/project/.thinkite/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.thinkite/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
+        "text": "{\"directory\":\"<root>/project/.opencode/skills/tidy\",\"content\":\"<skill_content name=\\\"tidy\\\">\\n# Skill: tidy\\n\\nPut things away.\\n\\nBase directory for this skill: <root>/project/.opencode/skills/tidy\\nRelative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\\nNote: file list is sampled.\\n\\n<skill_files>\\n</skill_files>\\n</skill_content>\"}"
        }
       ],
       "metadata": {
@@ -9428,12 +9444,17 @@
          },
          "metadata": {
           "name": "tidy",
-          "directory": "<root>/project/.thinkite/skills/tidy"
+          "directory": "<root>/project/.opencode/skills/tidy"
          }
         }
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9450,11 +9471,6 @@
      "id": "call_t14n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9478,6 +9494,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9494,11 +9515,6 @@
      "id": "call_t16n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9522,6 +9538,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9538,11 +9559,6 @@
      "id": "call_t18n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9566,6 +9582,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9582,11 +9603,6 @@
      "id": "call_t20n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9611,6 +9627,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9627,11 +9648,6 @@
      "id": "call_t22n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9656,6 +9672,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9672,11 +9693,6 @@
      "id": "call_t24n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9702,6 +9718,11 @@
        "error": true,
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9718,11 +9739,6 @@
      "id": "call_t26n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9773,6 +9789,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9789,11 +9810,6 @@
      "id": "call_t2n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9832,6 +9848,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9848,11 +9869,6 @@
      "id": "call_t4n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9861,7 +9877,13 @@
       "content": [
        {
         "type": "text",
-        "text": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]\n\n[Picture 1 was not shown to you: image/png, 72 bytes, saved to <root>/home/data/<app>/tool-output/tool#1.png]"
+        "text": "[\"type\",\"mime\",\"name\",\"uri\",\"image/png\",\"dot.png\",\"/dot.png\"]"
+       },
+       {
+        "type": "file",
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "mime": "image/png",
+        "name": "dot.png"
        }
       ],
       "metadata": {
@@ -9879,6 +9901,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9895,11 +9922,6 @@
      "id": "call_t6n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -9946,6 +9968,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    },
@@ -9962,11 +9989,6 @@
      "id": "call_t8n0",
      "name": "execute",
      "executed": false,
-     "time": {
-      "created": "<time>",
-      "ran": "<time>",
-      "completed": "<time>"
-     },
      "state": {
       "status": "completed",
       "input": {
@@ -10042,6 +10064,11 @@
        ],
        "truncated": false
       }
+     },
+     "time": {
+      "created": "<time>",
+      "ran": "<time>",
+      "completed": "<time>"
      }
     }
    }

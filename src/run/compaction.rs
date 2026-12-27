@@ -100,7 +100,8 @@ fn previous(history: &[(String, Message)]) -> Option<&Compaction> {
 }
 
 fn previous_size(history: &[(String, Message)]) -> u64 {
-    previous(history).map_or(0, |summary| estimate::text(&request::previous(summary).text()))
+    let messages = previous(history).map(request::previous).unwrap_or_default();
+    messages.iter().map(|message| estimate::text(&message.text())).sum()
 }
 
 impl Context<'_> {
@@ -301,7 +302,7 @@ impl Work<'_> {
                 let mut request = request(&[]);
                 request.tools.clear();
                 let size = previous_size(history) + estimate::text(&text);
-                request.messages = previous(history).map(request::previous).into_iter().collect();
+                request.messages = previous(history).map(request::previous).unwrap_or_default();
                 request.messages.push(ai::Message::user(text));
                 (request, Estimate::guessed(estimate::text(system) + size), true)
             };

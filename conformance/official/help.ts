@@ -78,6 +78,8 @@ export const allow = { permissions: [{ action: "*", resource: "*", effect: "allo
 
 export const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
+export const hash = (n: string) => n.repeat(64)
+
 export const env = (s: Server, values: Record<string, string>) => {
   const p = s.target.prefix
   ;(s as any).target = {
@@ -106,8 +108,8 @@ export const seen = async (t: Context, id: string, words: string) => {
 }
 
 export const guide = (s: Server) => {
-  fs.mkdirSync(`${s.project}/.${s.app}/agents`, { recursive: true })
-  fs.writeFileSync(`${s.project}/.${s.app}/agents/mine.md`, "---\ndescription: reads\n---\nRead.")
+  fs.mkdirSync(`${s.project}/.opencode/agents`, { recursive: true })
+  fs.writeFileSync(`${s.project}/.opencode/agents/mine.md`, "---\ndescription: reads\n---\nRead.")
   fs.mkdirSync(`${s.project}/.claude/skills/talk`, { recursive: true })
   fs.writeFileSync(`${s.project}/.claude/skills/talk/SKILL.md`, "---\nname: talk\ndescription: talks\n---\nTalk.")
   fs.writeFileSync(`${s.project}/CLAUDE.md`, "RULE-FROM-CLAUDE")
@@ -122,7 +124,7 @@ export const settings = async (t: Context) => {
   const id = await t.session()
   return {
     agents: a.map((x: any) => `${x.id}:${(x.description ?? "").slice(0, 12)}`),
-    skills: s.map((x: any) => x.id).filter((id: string) => id !== "browser" && id !== "thinkite"),
+    skills: s.map((x: any) => x.id).filter((id: string) => id !== "browser"),
     claude: JSON.stringify(await seen(t, id, "hi")).includes("RULE-FROM-CLAUDE"),
   }
 }

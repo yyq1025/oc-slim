@@ -10,7 +10,7 @@ use super::{Engine, Log, ring};
 use crate::db::Write;
 use crate::error::{Error, Result};
 use crate::id;
-use crate::job::{self, Job, Work};
+use crate::job::{Job, Left, Work};
 use crate::project::Location;
 use crate::session::Change;
 use crate::session::change::record;
@@ -18,9 +18,6 @@ use crate::session::inbox::{self, Delivery, Item, Waiting};
 use crate::session::message;
 use crate::shell::ending::{Ending, report};
 use crate::shell::{self, Info, Running, Status};
-
-const LEFT_BEHIND: &str = "The server restarted while this command was running, so its result is unknown. It was probably \
-                           stopped, but it may also have finished or still be running. Check before you run it again.";
 
 /// How much of the output of a user's command stays in the conversation.
 const MAX_OUTPUT: u64 = 1024 * 1024;
@@ -285,22 +282,26 @@ impl Engine {
         Ok(())
     }
 
-    /// Tells a session about a command that the last server left behind. If that one crashed, the command may have gone on.
-    pub(super) async fn tell_of_command(&self, job: &Job, shell: &str, command: &str) -> Result<()> {
-        let id = &job.id;
-        let attributes = format!("kind=\"shell\" id=\"{id}\" state=\"unknown\" command=\"{command}\"");
-        let text = job::result(&attributes, LEFT_BEHIND);
-        let metadata = json!({"source": "shell", "shellID": shell, "jobID": id, "state": "unknown"});
-        let message =
-            Note { id: Some(job.notice.clone()), description: Some(command.to_owned()), ..Note::new(text, metadata) };
-        let job = job.clone();
+    /// Tells a session about work that ended with the last server, or before it. Only the report of a subagent wakes it.
+    pub(super) async fn tell_of(&self, left: Left) -> Result<()> {
+        let Some(told) = left.told() else {
+            tracing::warn!("nobody knows what the job {} was", left.id);
+            return Ok(());
+        };
+        let message = Note {
+            id: Some(left.notice.clone()),
+            description: Some(told.description),
+            ..Note::new(told.text, told.metadata)
+        };
         let write = move |write: &mut Write| {
             // The last server may have told it already.
-            let known = inbox::find(write, &job.notice)?.is_some() || message::delivered(write, &job.notice)?.is_some();
+            let known =
+                inbox::find(write, &left.notice)?.is_some() || message::delivered(write, &left.notice)?.is_some();
             if !known {
-                note(write, &job.session, message, false)?;
+                note(write, &left.session, message, left.is_subagent())?;
             }
-            job.forget(write)
+            write.execute("DELETE FROM job WHERE notification_id = ?1", [&left.notice])?;
+            Ok(())
         };
         self.db.write(write).await
     }

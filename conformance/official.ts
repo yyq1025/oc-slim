@@ -1,11 +1,11 @@
 // Compares a server with what the official opencode 2.6.7 does where the trimmed copy behind `golden/` says nothing.
 //   bun conformance/official.ts "<command with {port}>" <prefix> [part of a name]
 //   bun conformance/official.ts --record [part of a name]     asks the installed opencode and writes the answers anew
-//   bun conformance/official.ts "<command>" <prefix> "<name>" --on-purpose     keeps the answer of thinkite, where it is meant to differ
 import fs from "node:fs"
 import os from "node:os"
 import { probes as database } from "./official/database"
 import { probes as edges } from "./official/edges"
+import { probes as goal } from "./official/goal"
 import { probes as tools } from "./official/model-and-tools"
 import { probes as settings } from "./official/settings-and-api"
 import { probes as turns } from "./official/turns"
@@ -13,7 +13,7 @@ import { Context } from "./lib/scenario"
 import { Server } from "./lib/server"
 
 const FILE = `${import.meta.dir}/official/answers.json`
-const probes = { ...database, ...turns, ...tools, ...settings, ...edges }
+const probes = { ...database, ...turns, ...tools, ...settings, ...goal, ...edges }
 const args = process.argv.slice(2)
 const record = args[0] === "--record"
 const only = record ? args[1] : args[2]
@@ -33,9 +33,6 @@ function plain(server: Server, value: unknown) {
     text
       .replaceAll(server.root, "<root>")
       .replaceAll(server.root.replace(/^\/private/, ""), "<root>")
-      // Our files with settings have another name.
-      .replace(/\.thinkite\b/g, ".opencode")
-      .replace(/\bthinkite\.json/g, "opencode.json")
       .replace(/ses_[0-9a-zA-Z]{26}/g, "<session>")
       .replace(/127\.0\.0\.1:\d+/g, "<address>")
       // Each language has its own words for an error of the system.
@@ -88,12 +85,6 @@ function differences(wanted: any, got: any, at = ""): string[] {
   return [...new Set([...Object.keys(wanted), ...Object.keys(got)])].flatMap((key) =>
     differences(wanted[key], got[key], `${at}.${key}`)
   )
-}
-if (args[3] === "--on-purpose") {
-  if (!only || names.some((name) => String(found[name]).startsWith("failed: "))) throw new Error("not that")
-  fs.writeFileSync(FILE, JSON.stringify({ ...known, ...found }, null, 1) + "\n")
-  console.log(`${names.length} answers of thinkite kept`)
-  process.exit(0)
 }
 let wrong = 0
 for (const name of names) {

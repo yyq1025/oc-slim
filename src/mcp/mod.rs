@@ -4,7 +4,6 @@
 
 mod ask;
 mod client;
-pub mod command;
 pub mod config;
 mod login;
 mod process;

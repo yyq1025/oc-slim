@@ -1,43 +1,70 @@
-//! Lets clients on this computer find the server: a file in the state folder says where it listens and what its password
-//! is. There is one server for a user, however many programs come with one: `start` makes sure that it runs, and that it is
-//! the newest.
+//! Lets clients on this computer find the server. As with opencode, a file in the state folder says where it listens and
+//! what its password is. Taking the place of opencode means ending the server named there and putting our name in.
 
-use std::env;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use serde_with::skip_serializing_none;
 use tokio::time::{Instant, sleep};
 
-/// How long the server may take to answer, and to end.
+/// What opencode gives its server to answer, and to end.
 const ANSWER: Duration = Duration::from_secs(2);
 const END: Duration = Duration::from_millis(11_500);
-/// How long it may take to start.
-const START: Duration = Duration::from_secs(15);
+/// How often the server looks whether the file still names it.
+const LOOK: Duration = Duration::from_secs(5);
+
+/// The port of opencode. Its own servers do not start while one answers there.
+const PORT: u16 = 0xC0DE;
 
 #[skip_serializing_none]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Info {
+pub struct Info {
     id: Option<String>,
     version: Option<String>,
-    url: String,
+    pub url: String,
     pid: i32,
-    password: Option<String>,
+    pub password: Option<String>,
 }
 
 fn read(file: &Path) -> Option<Info> {
     serde_json::from_slice(&fs::read(file).ok()?).ok()
+}
+
+/// How the user has set up the server of opencode.
+#[derive(Debug, Deserialize)]
+pub struct Settings {
+    #[serde(default = "local")]
+    pub hostname: String,
+    #[serde(default = "port")]
+    pub port: u16,
+    pub password: Option<String>,
+}
+
+fn local() -> String {
+    "127.0.0.1".to_owned()
+}
+
+fn port() -> u16 {
+    PORT
+}
+
+impl Settings {
+    pub fn read(config: &Path) -> Result<Self> {
+        let file = config.join("service.json");
+        let text = match fs::read_to_string(&file) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => "{}".to_owned(),
+            text => text.with_context(|| format!("cannot read {}", file.display()))?,
+        };
+        serde_json::from_str(&text).with_context(|| format!("{} is broken", file.display()))
+    }
 }
 
 /// The entry of this server. It disappears together with the value.
@@ -62,13 +89,18 @@ impl Registration {
         let mut open = OpenOptions::new().create_new(true).write(true).mode(0o600).open(&draft)?;
         open.write_all(&serde_json::to_vec(&info)?)?;
         fs::rename(&draft, file)?;
-        let last = Last { version: version.to_owned(), program: env::current_exe()? };
-        fs::write(Last::file(file), serde_json::to_vec(&last)?)?;
         Ok(Self { file: file.to_owned(), info })
     }
 
     fn stands(&self) -> bool {
         read(&self.file).as_ref() == Some(&self.info)
+    }
+
+    /// Waits until another server has taken over.
+    pub async fn replaced(&self) {
+        while self.stands() {
+            sleep(LOOK).await;
+        }
     }
 }
 
@@ -81,165 +113,72 @@ impl Drop for Registration {
     }
 }
 
+async fn ask(info: &Info, client: &reqwest::Client, path: &str) -> reqwest::Result<Value> {
+    let request = client.get(format!("{}{path}", info.url)).basic_auth("opencode", info.password.as_ref());
+    request.timeout(ANSWER).send().await?.error_for_status()?.json().await
+}
+
 /// The server that `file` names, if it is still there. Its number may belong to any other program by now, so it has to
 /// answer for itself.
-async fn find(file: &Path, client: &reqwest::Client) -> Option<Info> {
+pub async fn find(file: &Path, client: &reqwest::Client) -> Option<Info> {
     let info = read(file)?;
-    let request = client.get(format!("{}/api/info", info.url)).basic_auth("opencode", info.password.as_ref());
-    let answer = request.timeout(ANSWER).send().await.ok()?.error_for_status().ok()?;
-    let about: Value = answer.json().await.ok()?;
+    let about = ask(&info, client, "/api/info").await.ok()?;
     (about["pid"] == info.pid).then_some(info)
 }
 
-/// The program that was the server last. It may be newer than the one that is asked to start it now.
-#[derive(Serialize, Deserialize)]
-struct Last {
-    version: String,
-    program: PathBuf,
-}
-
-impl Last {
-    fn file(registration: &Path) -> PathBuf {
-        registration.with_file_name("last.json")
-    }
-
-    /// The program to start instead of this one, which is `ours`.
-    fn newer(registration: &Path, version: &str, ours: &Path) -> Option<PathBuf> {
-        let last: Self = serde_json::from_slice(&fs::read(Self::file(registration)).ok()?).ok()?;
-        let is_better = is_newer(&last.version, version) && last.program != ours && last.program.is_file();
-        is_better.then_some(last.program)
-    }
-}
-
-fn is_newer(one: &str, other: &str) -> bool {
-    let number = |version: &str| -> Vec<u64> {
-        let plain = version.split(['-', '+']).next().unwrap_or_default();
-        plain.split('.').map(|part| part.parse().unwrap_or_default()).collect()
-    };
-    number(one) > number(other)
-}
-
-/// Makes sure that a server runs which is at least as new as this program. An older one makes room, and what it was working
-/// on goes on. Never goes back to an older version, whose program may not understand the data any more.
-pub async fn start(file: &Path, version: &str, client: &reqwest::Client) -> Result<()> {
-    let folder = file.parent().context("no state folder")?;
-    fs::create_dir_all(folder)?;
-    // Whoever else wants to start one waits, and then finds this one.
-    let turn = File::create(folder.join("start.lock"))?;
-    tokio::task::spawn_blocking(move || turn.lock().map(|()| turn)).await??;
-    if let Some(running) = find(file, client).await {
-        if !running.version.is_some_and(|running| is_newer(version, &running)) {
-            return Ok(());
-        }
-        stop(file, client).await?;
-    }
-    let ours = env::current_exe()?;
-    let program = Last::newer(file, version, &ours).unwrap_or(ours);
-    launch(&program, file, client).await
-}
-
-async fn launch(program: &Path, file: &Path, client: &reqwest::Client) -> Result<()> {
-    let log = file.with_file_name("server.log");
-    let messages = OpenOptions::new().create(true).append(true).mode(0o600).open(&log)?;
-    let mut server = Command::new(program);
-    server.args(["serve", "--port", "0"]).current_dir(env::home_dir().context("no home folder")?);
-    // Its first lines hold the password. It goes on when this program and its terminal are gone.
-    server.stdin(Stdio::null()).stdout(Stdio::null()).stderr(messages).process_group(0);
-    let mut server = server.spawn().with_context(|| format!("cannot start {}", program.display()))?;
-    let deadline = Instant::now() + START;
-    while find(file, client).await.is_none() {
-        let ended = server.try_wait()?;
-        let is_over = ended.is_some() || Instant::now() > deadline;
-        ensure!(!is_over, "the server did not start. {} says why", log.display());
+/// Asks a server to end, and waits until it has or `is_gone` says so.
+async fn end(info: &Info, is_gone: impl Fn() -> bool) -> Result<()> {
+    let pid = Pid::from_raw(info.pid);
+    kill(pid, Signal::SIGTERM).context("cannot stop the server")?;
+    let deadline = Instant::now() + END;
+    while !is_gone() && kill(pid, None).is_ok() {
+        ensure!(Instant::now() <= deadline, "the server (process {pid}) does not stop");
         sleep(Duration::from_millis(20)).await;
     }
     Ok(())
 }
 
-/// Ends the server that `file` names. Tells whether there was one.
+/// Ends our own server that `file` names. Tells whether there was one.
 pub async fn stop(file: &Path, client: &reqwest::Client) -> Result<bool> {
     let Some(info) = find(file, client).await else { return Ok(false) };
-    let pid = Pid::from_raw(info.pid);
-    kill(pid, Signal::SIGTERM).context("cannot stop the server")?;
-    let deadline = Instant::now() + END;
-    // The entry goes last. Whoever started the server may not have asked how it ended, and then its process stays in the
-    // list.
-    while read(file).as_ref() == Some(&info) && kill(pid, None).is_ok() {
-        ensure!(Instant::now() <= deadline, "the server (process {pid}) does not stop");
-        sleep(Duration::from_millis(20)).await;
-    }
+    // The entry goes last. An open interface may have started the server, and then its process stays in the list.
+    end(&info, || read(file).as_ref() != Some(&info)).await?;
     Ok(true)
 }
 
-/// The running server, for commands that leave the work to it. They are about one folder.
-pub struct Server {
-    info: Info,
-    client: reqwest::Client,
-    folder: PathBuf,
-}
-
-impl Server {
-    /// Whichever runs is good enough.
-    pub async fn find(file: &Path, version: &str, client: reqwest::Client, folder: PathBuf) -> Result<Self> {
-        let info = match find(file, &client).await {
-            Some(info) => info,
-            None => {
-                start(file, version, &client).await?;
-                find(file, &client).await.context("the server is gone again")?
-            }
-        };
-        Ok(Self { info, client, folder })
-    }
-
-    /// Sends a request to `/api/<path>`. The answer is what is in `data`, if it says anything.
-    pub async fn ask(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<Value> {
-        let mut url = url::Url::parse(&self.info.url)?;
-        url.path_segments_mut().ok().context("a strange address")?.push("api").extend(path);
-        url.query_pairs_mut().append_pair("location[directory]", &self.folder.to_string_lossy());
-        let mut request = self.client.request(method, url).basic_auth("opencode", self.info.password.as_ref());
-        if let Some(body) = body {
-            request = request.json(&body);
+/// Ends the server that `file` names. Nothing happens while it still works on something, unless `force` is set.
+pub async fn take_over(file: &Path, client: &reqwest::Client, force: bool) -> Result<()> {
+    let Some(info) = find(file, client).await else {
+        if let Some(info) = read(file) {
+            tracing::warn!(pid = info.pid, "the registered server does not answer; it is left alone");
         }
-        let answer = request.send().await.context("the server does not answer")?;
-        let status = answer.status();
-        let mut told: Value = serde_json::from_slice(&answer.bytes().await?).unwrap_or_default();
-        if !status.is_success() {
-            bail!("{}", told["message"].as_str().unwrap_or(status.as_str()));
-        }
-        Ok(told["data"].take())
+        return Ok(());
+    };
+    if !force {
+        let active =
+            ask(&info, client, "/api/session/active").await.context("cannot tell whether opencode is working")?;
+        let busy = active["data"].as_object().map_or(0, Map::len);
+        ensure!(busy == 0, "opencode is working on {busy} session(s). Wait, or use --force to interrupt them");
     }
+    end(&info, || false).await.context("opencode still runs, so its database was not touched")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_entry_belongs_to_one_server() {
+    #[tokio::test]
+    async fn an_entry_belongs_to_one_server() {
         let folder = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let file = folder.join("state/service.json");
         let first = Registration::new(&file, "1", "http://127.0.0.1:1", "a").unwrap();
         assert!(first.stands());
         let second = Registration::new(&file, "1", "http://127.0.0.1:2", "b").unwrap();
-        assert!(!first.stands());
+        first.replaced().await;
         drop(first);
         assert!(second.stands());
         drop(second);
         assert!(!file.exists());
-
-        let ours = env::current_exe().unwrap();
-        assert_eq!(Last::newer(&file, "0.9", Path::new("/elsewhere")), Some(ours.clone()));
-        assert_eq!(Last::newer(&file, "0.9", &ours), None);
-        assert_eq!(Last::newer(&file, "1", Path::new("/elsewhere")), None);
         fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn versions_are_numbers() {
-        assert!(is_newer("0.10.0", "0.9.3"));
-        assert!(is_newer("1.0.0", "0.10.0"));
-        assert!(!is_newer("0.2.0", "0.2.0"));
-        assert!(!is_newer("0.2.0-dev", "0.2.0"));
-        assert!(!is_newer("0.1.9", "0.2.0"));
     }
 }

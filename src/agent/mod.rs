@@ -1,6 +1,6 @@
 //! The agents: what each may do and what the model is told about its role.
 
-pub mod file;
+mod file;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -109,7 +109,7 @@ fn secrets() -> [Rule; 3] {
 
 /// Where the plan agent may write.
 pub fn plans(home: &Path) -> PathBuf {
-    home.join(".thinkite/plan")
+    home.join(".opencode/plan")
 }
 
 /// All agents that come with the server, and how the settings change them.

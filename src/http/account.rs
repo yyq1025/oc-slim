@@ -10,12 +10,10 @@ use super::App;
 use super::input::{self, Attempt, Here, Item};
 use super::place::at;
 use crate::account::method::Method;
-use crate::account::store::Secret;
 use crate::account::{Integration, in_order};
-use crate::config::{Entry, Patch};
 use crate::error::{Error, Result};
+use crate::form::Answer;
 use crate::model::Catalog;
-use crate::model::custom::Custom;
 use crate::project::Location;
 use crate::websearch;
 
@@ -43,45 +41,6 @@ pub async fn providers(State(app): super::State, Here(location): Here) -> Result
 pub async fn provider(State(app): super::State, Here(location): Here, Item(id): Item) -> Result<Json<Value>> {
     let found = catalog(&app, &location).await?.known(&id).ok_or(Error::ProviderNotFound(id))?;
     Ok(at(&location, serde_json::to_value(&found.provider)?))
-}
-
-/// Adds a provider by its address, or changes one that was added this way.
-pub async fn save_provider(
-    State(app): super::State,
-    Item(id): Item,
-    input::Json(custom): input::Json<Custom>,
-) -> Result<StatusCode> {
-    let models = &app.engine.models;
-    let accounts = models.accounts.all();
-    let stored = accounts.iter().find(|account| account.integration == id).and_then(|account| match &account.secret {
-        Secret::Key { key } => Some(key.as_str()),
-        _ => None,
-    });
-    let new = custom.key.as_deref().map(str::trim).filter(|key| !key.is_empty());
-    let settings = custom.settings(&models.client, new.or(stored)).await?;
-    app.config.update(&Patch::provider(&id, Some(settings)))?;
-    if let Some(key) = new {
-        let secret = Secret::Key { key: key.to_owned() };
-        let account = models.accounts.create(&id, custom.name.trim(), None, secret).await?;
-        Integration::forget(&models.accounts, &id, Some(&account)).await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// What was saved for a provider, except its key.
-pub async fn saved_provider(State(app): super::State, Here(location): Here, Item(id): Item) -> Result<Json<Custom>> {
-    let entries = app.config.entries(&location.directory).await?;
-    let mut saved = entries.iter().rev().filter_map(|entry| match entry {
-        Entry::Document { info, .. } => Custom::read(info.providers.as_ref()?.get(&id)?),
-        Entry::Directory { .. } => None,
-    });
-    saved.next().map(Json).ok_or(Error::ProviderNotFound(id))
-}
-
-pub async fn remove_provider(State(app): super::State, Item(id): Item) -> Result<StatusCode> {
-    app.config.update(&Patch::provider(&id, None))?;
-    Integration::forget(&app.engine.models.accounts, &id, None).await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Everything one can have an account for.
@@ -116,6 +75,8 @@ pub async fn one_integration(State(app): super::State, Here(location): Here, Ite
 #[serde(rename = "object")]
 pub struct Key {
     key: String,
+    #[serde(default)]
+    answer: Answer,
     label: Option<String>,
 }
 
@@ -126,7 +87,7 @@ pub async fn connect_key(
     input::Json(given): input::Json<Key>,
 ) -> Result<StatusCode> {
     let integration = integration(&app, &location, id).await?;
-    integration.connect_key(&app.engine.models.accounts, given.key, given.label).await?;
+    integration.connect_key(&app.engine.models.accounts, given.key, given.answer, given.label).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -135,6 +96,20 @@ pub async fn connect_key(
 pub struct Login {
     #[serde(rename = "methodID")]
     method: String,
+    #[serde(default)]
+    answer: Answer,
+    label: Option<String>,
+}
+
+pub async fn connect_external(
+    State(app): super::State,
+    Here(location): Here,
+    Item(id): Item,
+    input::Json(login): input::Json<Login>,
+) -> Result<StatusCode> {
+    let integration = integration(&app, &location, id).await?;
+    integration.connect_external(&app.engine.models.accounts, login.method, login.answer, login.label).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Starts to log in with a browser. The answer says where to go.
@@ -178,6 +153,25 @@ pub async fn complete_oauth(
 ) -> Result<StatusCode> {
     app.engine.servers.logins.complete(&integration, &id, given.code).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Only plugins of opencode bring programs that log in, and there are none here.
+pub async fn connect_command(
+    State(app): super::State,
+    Here(location): Here,
+    Item(id): Item,
+    input::Json(login): input::Json<Login>,
+) -> Result<Json<Value>> {
+    let integration = integration(&app, &location, id).await?;
+    Err(Error::MethodNotFound { integration: integration.id, method: login.method })
+}
+
+pub async fn command_attempt(Attempt { integration, id }: Attempt) -> Error {
+    Error::AttemptNotFound { integration, id, kind: "Command" }
+}
+
+pub async fn nothing_to_cancel() -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
 #[derive(Deserialize)]

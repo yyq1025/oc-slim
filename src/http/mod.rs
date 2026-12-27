@@ -11,7 +11,6 @@ mod history;
 mod input;
 mod mcp;
 mod place;
-mod remote;
 mod server;
 mod session;
 mod sites;
@@ -34,7 +33,6 @@ use self::terminal::Tickets;
 use crate::config::Config;
 use crate::event::Bus;
 use crate::find::Finder;
-use crate::remote::Remote;
 use crate::run::Engine;
 use crate::session::Sessions;
 
@@ -52,15 +50,10 @@ pub struct App {
     pub engine: Arc<Engine>,
     pub finder: Finder,
     pub tickets: Tickets,
-    pub remote: Arc<Remote>,
     pub branches: Arc<crate::vcs::Watch>,
     /// Ends the open event feeds when the server stops.
     pub stop: CancellationToken,
 }
-
-/// Marks a request of a device that was let in, which knows no password.
-#[derive(Clone)]
-pub struct FromDevice;
 
 type State = axum::extract::State<Arc<App>>;
 
@@ -95,12 +88,9 @@ pub fn router(app: Arc<App>) -> Router {
     router
         .merge(steady)
         .route("/api/experimental/config", patch(config::update))
-        .route(
-            "/api/experimental/provider/{item}",
-            get(account::saved_provider).put(account::save_provider).delete(account::remove_provider),
-        )
         .route("/api/info", get(server::info))
         .route("/api/event", get(server::events))
+        .route("/api/experimental/migration/v1", get(server::migration))
         .route("/api/session", get(session::list).post(session::create))
         .route("/api/session/active", get(conversation::active))
         .route("/api/experimental/session/import", post(session::import))
@@ -150,7 +140,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/vcs/base", get(vcs::base))
         .route("/api/vcs/status", get(vcs::status))
         .route("/api/vcs/branch", get(vcs::branches))
-        .route("/api/experimental/vcs/event", get(vcs::changes))
         .route("/api/vcs/diff", get(vcs::diff))
         .route(files::READ, get(files::read))
         .route(&format!("{}{{*path}}", files::READ), get(files::read))
@@ -166,11 +155,21 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/command", get(place::commands))
         .route("/api/websearch", post(account::search))
         .route("/api/websearch/provider", get(account::search_providers))
+        .route("/api/experimental/flag", get(place::flags))
+        .route("/api/reference", get(place::references))
+        .route("/api/rpc/opencode.goal/get", post(place::goal))
         .route("/api/plugin", get(place::plugins))
         .route("/api/plugin/check", post(place::check_plugins))
+        .route("/api/plugin/update", post(place::update_plugins))
         .route("/api/integration", get(account::integrations))
         .route("/api/integration/{item}", get(account::one_integration))
         .route("/api/integration/{item}/connect/key", post(account::connect_key))
+        .route("/api/integration/{item}/connect/external", post(account::connect_external))
+        .route("/api/integration/{item}/connect/command", post(account::connect_command))
+        .route(
+            "/api/integration/{item}/connect/command/{attempt}",
+            get(account::command_attempt).delete(account::nothing_to_cancel),
+        )
         .route("/api/integration/{item}/connect/oauth", post(account::connect_oauth))
         .route(
             "/api/integration/{item}/connect/oauth/{attempt}",
@@ -179,18 +178,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/integration/{item}/connect/oauth/{attempt}/complete", post(account::complete_oauth))
         .route("/api/mcp", get(mcp::list))
         .route("/api/mcp/resource", get(mcp::resources))
-        .route("/api/experimental/mcp/{item}", patch(mcp::switch))
         .route("/api/experimental/mcp/{item}/connect", post(mcp::connect))
         .route("/api/experimental/mcp/{item}/disconnect", post(mcp::disconnect))
         .route("/api/experimental/client-mcp", get(mcp::client))
         .route("/api/experimental/session/{id}/terminal", get(terminal::list).post(terminal::create))
-        .route("/api/experimental/persistent-pty/{item}", delete(terminal::remove))
+        .route("/api/experimental/persistent-pty/{item}", put(terminal::update).delete(terminal::remove))
+        .route("/api/experimental/persistent-pty/{item}/snapshot", get(terminal::snapshot))
         .route("/api/experimental/persistent-pty/{item}/connect-token", post(terminal::ticket))
         .route("/api/experimental/persistent-pty/{item}/connect", get(terminal::connect))
-        .route("/api/experimental/server", get(place::hosted))
-        .route("/api/experimental/server/{item}", delete(place::end_hosted))
-        .route("/api/experimental/remote", get(remote::status).put(remote::open).delete(remote::close))
-        .route("/api/experimental/remote/registration", post(remote::register))
         .route("/api/shell", get(place::shells).post(place::start_shell))
         .route("/api/shell/{item}", get(place::shell).delete(place::remove_shell))
         .route("/api/shell/{item}/output", get(place::output))
