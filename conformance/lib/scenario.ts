@@ -1,5 +1,6 @@
 // A scenario drives one fresh server through named steps. Each step records what a client can see: the HTTP replies, the
 // events, and what the model was asked. After the last step the database is recorded too.
+import os from "node:os"
 import { Database } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
@@ -33,7 +34,7 @@ export class Context {
   private readonly sent = new Map<string, string[]>()
   private readonly tools = new Map<string, string>()
   constructor(readonly server: Server) {
-    this.names = new Names([[process.env.PATH!, "<path>"], [/\/tmp\/(opencode|oc-slim)\b/g, "/tmp/<app>"], [/\/home\/(data|cache|state)\/(opencode|oc-slim)\b/g, "/home/$1/<app>"], [server.root, "<root>"], [encodeURIComponent(server.root), "<root>"], [server.root.replace(/^\/private/, ""), "<root>"], [process.execPath, "<bun>"]])
+    this.names = new Names([[process.env.PATH!, "<path>"], [os.hostname(), "<computer>"], [/\/tmp\/(opencode|oc-slim)\b/g, "/tmp/<app>"], [/\/home\/(data|cache|state)\/(opencode|oc-slim)\b/g, "/home/$1/<app>"], [server.root, "<root>"], [encodeURIComponent(server.root), "<root>"], [server.root.replace(/^\/private/, ""), "<root>"], [process.execPath, "<bun>"]])
   }
   get project() {
     return this.server.project
